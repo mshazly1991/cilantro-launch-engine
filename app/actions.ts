@@ -21,7 +21,11 @@ import {
   askAssistant,
   editPack,
   overrideCapacity,
-  publishProduct,
+  prepareSetup,
+  approveSetup,
+  rejectSetup,
+  resolveGuardianFlag,
+  askCopilot,
   setUserRole,
   decideGate,
   generateMemo,
@@ -481,9 +485,31 @@ export async function editPackAction(launchId: string, team: string, formData: F
   done(launchId);
 }
 
-export async function publishAction(launchId: string) {
+export async function prepareSetupAction(launchId: string) {
   const user = await getCurrentUser();
-  publishProduct(launchId, user);
+  prepareSetup(launchId, user);
+  done(launchId);
+}
+
+export async function askCopilotAction(launchId: string, question: string) {
+  const user = await getCurrentUser();
+  try {
+    return { ok: true as const, answer: await askCopilot(launchId, user, String(question ?? "")) };
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : "Something went wrong." };
+  }
+}
+
+export async function resolveFlagAction(launchId: string, flagId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  resolveGuardianFlag(launchId, user, flagId, String(formData.get("note") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function decideSetupAction(launchId: string, listId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  if (formData.get("decision") === "approve") approveSetup(launchId, user, listId);
+  else rejectSetup(launchId, user, listId, String(formData.get("reason") ?? "").slice(0, 500));
   done(launchId);
 }
 

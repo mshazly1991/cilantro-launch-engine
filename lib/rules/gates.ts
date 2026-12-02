@@ -240,7 +240,9 @@ function baseChecks(gate: GateId, launch: Launch, ctx: GateContext): CheckItem[]
       {
         label: "Published on POS and app",
         ok: Boolean(launch.published),
-        detail: launch.published ? `IT set it up on ${launch.published.channels.join(", ")} for the pilot stores` : "IT publishes it after approving the IT pack",
+        detail: launch.published
+          ? `Setup agent applied it on ${launch.published.channels.join(", ")} for the pilot stores, approved by IT`
+          : "The Setup agent prepares the change list from the IT pack; IT approves it",
       },
       noticeCheck(launch, ctx),
       {

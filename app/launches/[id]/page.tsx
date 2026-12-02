@@ -31,6 +31,8 @@ import { TastingCard } from "@/components/TastingCard";
 import { AgentConfirmCard } from "@/components/AgentConfirmCard";
 import { DesignAgentsCard } from "@/components/DesignAgentsCard";
 import { StudioCard } from "@/components/StudioCard";
+import { SetupCard } from "@/components/SetupCard";
+import { GuardianCard } from "@/components/GuardianCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -102,6 +104,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
 
       <CloseOutCard launch={launch} user={user} />
 
+      <GuardianCard launch={launch} user={user} />
+
       <MenuReviewCard launch={launch} user={user} assessment={menu} />
 
       <PilotReadoutCard launch={launch} user={user} readout={getReadout(launch.id)} />
@@ -109,6 +113,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       <NoticeCard launch={launch} user={user} />
 
       <TeamPacksCard launch={launch} user={user} />
+
+      <SetupCard launch={launch} user={user} />
 
       <StudioCard launch={launch} user={user} />
 

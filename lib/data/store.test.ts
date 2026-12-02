@@ -127,8 +127,24 @@ describe("Gate 1 for Kretze Pretzels (Tier 2)", () => {
     const approvers = { training: "u-training", it_erp: "u-it", quality: "u-quality", supply: "u-supply" } as const;
     for (const [team, id] of Object.entries(approvers)) store.decidePack("L-002", user(id), team as keyof typeof approvers, "approve", "");
     expect(() => store.proposeGate("L-002", user("u-khadija"), "G2")).toThrow(/Published/);
-    expect(() => store.publishProduct("L-002", user("u-khadija"))).toThrow(/Only IT/);
-    store.publishProduct("L-002", user("u-it"));
+    // Milestone 8: the Setup agent prepares the change list; only IT approves; then the agent applies it.
+    expect(() => store.prepareSetup("L-002", user("u-quality"))).toThrow(/IT or the Launch Owner/);
+    const list = store.prepareSetup("L-002", user("u-khadija"));
+    expect(list).toMatchObject({ phase: "pilot", preparedBy: "agent:setup", status: "prepared" });
+    expect(list.changes.map((c) => c.system)).toEqual(["ERP", "POS", "Cilantro app"]); // no Talabat in the pilot
+    const pd = store.getLaunch("L-002")!.pilotDesign!;
+    expect(list.approvedStoreIds).toEqual(pd.testStoreIds);
+    expect(list.changes.flatMap((c) => c.storeIds).some((s) => pd.controlStoreIds.includes(s))).toBe(false);
+    expect(() => store.prepareSetup("L-002", user("u-it"))).toThrow(/already waiting/);
+    expect(() => store.approveSetup("L-002", user("u-khadija"), list.id)).toThrow(/Only IT/);
+    expect(() => store.rejectSetup("L-002", user("u-it"), list.id, " ")).toThrow(/reason/);
+    store.approveSetup("L-002", user("u-it"), list.id);
+    const log = store.listAudit("L-002");
+    expect(log[0]).toMatchObject({ actor: "agent:setup" });
+    expect(log[0].action).toMatch(/Applied/);
+    expect(log[1]).toMatchObject({ actor: "user:u-it" });
+    expect(store.getLaunch("L-002")!.published?.channels).toEqual(["POS", "Cilantro app"]);
+    expect(() => store.prepareSetup("L-002", user("u-it"))).toThrow(/Nothing to set up/);
     // Gate 1 passed today, so the stores haven't had 5 working days' notice.
     expect(() => store.proposeGate("L-002", user("u-khadija"), "G2")).toThrow(/Store notice/);
     expect(() => store.markUrgent("L-002", user("u-khadija"), "short")).toThrow(/reason/);
@@ -184,6 +200,50 @@ describe("Gate 3: readout, memo and the council's decision", () => {
     store.decideGate("L-001", user("u-opex"), "G3", "approve", "");
     expect(store.getLaunch("L-001")!.stage).toBe("rollout");
     expect(store.getLaunch("L-001")!.rolloutStartedAt).toBeTruthy();
+  });
+
+  it("milestone 8: Setup rolls out one area a week, each after IT approves; never ahead of the plan", () => {
+    const a1 = store.prepareSetup("L-001", user("u-shorouk"));
+    expect(a1).toMatchObject({ phase: "area", area: 1, week: 1 });
+    expect(a1.changes.map((c) => c.system)).toContain("Talabat");
+    store.approveSetup("L-001", user("u-it"), a1.id);
+    expect(store.listAudit("L-001").some((e) => e.action.startsWith("Stores notified"))).toBe(true);
+    const a2 = store.prepareSetup("L-001", user("u-it"));
+    expect(a2.area).toBe(2);
+    expect(() => store.approveSetup("L-001", user("u-it"), a2.id)).toThrow(/week 2/);
+    store.rejectSetup("L-001", user("u-it"), a2.id, "Area 2 stock arrives next week");
+    expect(store.listAudit("L-001")[0].reason).toBe("Area 2 stock arrives next week");
+    // Sample launches rolled out before the Setup agent have no list, so there is nothing for it to do.
+    expect(() => store.prepareSetup("L-005", user("u-it"))).toThrow(/Nothing to set up/);
+  });
+
+  it("milestone 8: Guardian checks once per on-menu day, logs each flag, and only the owning team closes it", () => {
+    store.runTimers();
+    const checked = store.getLaunch("L-001")!.guardianCheckedDay;
+    expect(checked).toBe(0);
+    const before = store.listAudit().length;
+    store.runTimers(); // same day: no second check
+    expect(store.listAudit().length).toBe(before);
+    // Walk the on-menu clock until the agent flags something in the sustain launch.
+    const stage = store.getLaunch("L-005")!.stage;
+    let flags = store.getLaunch("L-005")!.guardianFlags ?? [];
+    for (let i = 0; i < 60 && !flags.length; i++) {
+      store.advanceLiveClock("L-005", user("u-exp"), 1);
+      store.runTimers();
+      flags = store.getLaunch("L-005")!.guardianFlags ?? [];
+    }
+    expect(flags.length).toBeGreaterThan(0);
+    const f = flags[0];
+    const logged = store.listAudit("L-005").find((e) => e.actor === "agent:guardian")!;
+    expect(logged.details).toMatch(/Sent to:/);
+    expect(logged.details).toMatch(/does not pull the product/);
+    expect(store.getLaunch("L-005")!.stage).toBe(stage); // never pulled
+    expect(() => store.resolveGuardianFlag("L-005", user("u-shorouk"), f.id, "Spoke to the store manager")).toThrow();
+    const owner = f.kind === "stock" ? "u-supply" : "u-quality";
+    expect(() => store.resolveGuardianFlag("L-005", user(owner), f.id, "ok")).toThrow(/10 characters/);
+    store.resolveGuardianFlag("L-005", user(owner), f.id, "Checked on site and retrained the shift");
+    expect(store.getLaunch("L-005")!.guardianFlags![0]).toMatchObject({ status: "resolved", resolvedBy: owner });
+    expect(store.listAudit("L-005")[0].reason).toBe("Checked on site and retrained the shift");
   });
 });
 
@@ -353,7 +413,7 @@ describe("Should tests", () => {
   it("T38: the Pilot Analyst reminds the owner 3, 2 and 1 days before the pilot ends, once each", () => {
     const approvers = { marcom: "u-marcom", training: "u-training", it_erp: "u-it", quality: "u-quality", supply: "u-supply" } as const;
     for (const [team, id] of Object.entries(approvers)) store.decidePack("L-002", user(id), team as keyof typeof approvers, "approve", "");
-    store.publishProduct("L-002", user("u-it"));
+    store.approveSetup("L-002", user("u-it"), store.prepareSetup("L-002", user("u-it")).id);
     store.markUrgent("L-002", user("u-khadija"), "Test-only: start the pilot now");
     store.proposeGate("L-002", user("u-khadija"), "G2");
     store.decideGate("L-002", user("u-opex"), "G2", "approve", "");
