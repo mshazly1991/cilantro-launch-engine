@@ -22,7 +22,7 @@ Targets: ~73 days → ~35 days to all stores for new products; ~7 days to pilot 
 
 | Role | Does in the app |
 |---|---|
-| Launch Owner (Menu Team) | Creates and owns launches; proposes at gates; never approves alone |
+| Launch Owner (Menu Team) | Owns the launches the council assigns; proposes at gates; never approves alone. Like anyone, submits ideas to the Idea Inbox (from milestone 7, every launch starts as a council pick from the inbox) |
 | Ops Excellence | Council seat; veto on store capacity/complexity; confirms go-live capacity |
 | Marcom | Council seat; veto on brand; approves Marcom pack |
 | Quality | Council seat; **absolute food-safety veto**; signs food safety and shelf life |

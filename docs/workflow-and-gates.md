@@ -28,10 +28,14 @@
   It ranks the cards and never picks.
 - **Monthly Launch Council:**
   - Picks ideas. Each pick gets an owner and a written reason, and the council checks the quarter's launch budget and free menu slots first.
-  - A picked idea becomes a Launch Record in **Design**, linked back to its idea. The council's pick counts as that launch's bet decision (G0), recorded with the pick's reason.
+  - A picked idea becomes a Launch Record in **Design**, linked back to its idea. The council's pick **is** that launch's bet decision (G0), recorded with the pick's reason.
   - Unpicked ideas stay in the inbox for next month.
 - Every step (submit, Scout card, rank, pick, carry over) is logged in the audit log.
-- Launches created directly (today's "New launch") still start in Find and bet and go through the G0 bet decision as now.
+- **All launches come through the inbox.** The only way to create a Launch Record is a council pick of an idea at G0. "New launch" becomes "Submit an idea": a Launch Owner submits like anyone else and waits for the council.
+  - Enforced in the data layer, not by hiding a button: creating a launch without a picked idea is refused, and `Launch.ideaId` is required.
+  - Every tier goes to the monthly council; the CEO joins the pick when Scout's provisional tier is 3. Once the record exists, the Tiering agent sets the real tier as usual, and later gates follow it.
+  - Sample launches: each gets a linked seed idea marked as picked (see `docs/data-model.md`, migration note).
+  - Until milestone 7 is built, today's "New launch" and the G0 bet decision below stay as they are.
 
 ## Gates
 
@@ -56,7 +60,7 @@ The council is Ops Excellence, Marcom and Quality. Finance is not a seat: its sa
 | G3 Scale / Iterate / Stop | Ops Excellence | Council | Council + CEO |
 | G4 Keep / Fix / Kill | Council | Council | Council + CEO |
 
-- **G0 checks:** the idea is written and the target customer is named. A new launch starts in Find and bet.
+- **G0 checks (as built today):** the idea is written and the target customer is named. A new launch starts in Find and bet. **From milestone 7**, G0 is the monthly council's pick from the Idea Inbox for every tier (plus the CEO for a provisional Tier 3), and the launch starts in Design.
 - **G1** also needs the Ops capacity agent to pass (prep time ≤ the quarter limit, 90 s; no new equipment) or Ops Excellence to override it, a **Good** taste test (Tasting Team) and a customer test score (CRM), both recorded by the Launch Owner. Iterate asks for both again.
 - **G2** also needs IT to publish the product (POS, app, Talabat) after the IT pack is approved, and **5 working days' store notice** after Gate 1 (Sunday to Thursday; IT's rule), unless the Launch Owner marks the launch Urgent with a reason. Going live notifies the test stores.
 - **Objection → meeting:** in a written council round, any seat can object with a reason. The round becomes a 30-minute council meeting and the other seats and the owner are notified. Seats still record their decisions in the app.
