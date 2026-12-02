@@ -2,7 +2,8 @@
  * Monthly spot-check: Finance and Quality review 10% of agent outputs. An error lowers that agent's
  * autonomy level by one (never below 1, "draft only"). Agents never review themselves.
  */
-import type { AuditEvent, SpotCheck, User } from "@/lib/types";
+import type { AuditEvent, GateId, Launch, Role, SpotCheck, User } from "@/lib/types";
+import { pilotDaysRun } from "@/lib/rules/pilot";
 
 export const SAMPLE_SHARE = 0.1;
 
@@ -58,4 +59,40 @@ export function agentLevel(agent: string, checks: SpotCheck[]): number {
   const start = AGENT_LEVELS[agent] ?? 1;
   const errors = checks.filter((c) => c.agent === agent && c.verdict === "error").length;
   return Math.max(1, start - errors);
+}
+
+/**
+ * Enforcement: an act-and-report agent that drops below Level 3 no longer counts on its own. Its result on a
+ * launch counts at the gate only after a person in the owning team confirms it (integrity rule 8: that function).
+ */
+export const CONFIRMER: Record<string, Role> = {
+  tiering: "quality",
+  finance: "finance",
+  capacity: "ops_excellence",
+  readout: "experiment_lead",
+};
+
+export const needsConfirmation = (agent: string, level: number) => agent in CONFIRMER && level < 3;
+
+/** Agents whose result each gate relies on. */
+export const GATE_AGENTS: Partial<Record<GateId, string[]>> = {
+  G0: ["tiering"],
+  G1: ["tiering", "finance", "capacity"],
+  G3: ["readout"],
+};
+
+/** What a confirmation covers: this record version, or for the Pilot Analyst this pilot day. It lapses when that moves. */
+export function confirmationBasis(agent: string, launch: Launch, today: string): string {
+  return agent === "readout" ? `day ${pilotDaysRun(launch, today)}` : `version ${launch.version}`;
+}
+
+export function isConfirmed(agent: string, launch: Launch, today: string): boolean {
+  const basis = confirmationBasis(agent, launch, today);
+  return Boolean(launch.agentConfirmations?.some((c) => c.agent === agent && c.basis === basis));
+}
+
+export function canConfirmAgent(user: User, agent: string, level: number): { ok: boolean; why?: string } {
+  if (!needsConfirmation(agent, level)) return { ok: false, why: "This agent still acts on its own; nothing to confirm." };
+  if (user.role !== CONFIRMER[agent]) return { ok: false, why: "Only the team that owns this agent's area confirms its result." };
+  return { ok: true };
 }

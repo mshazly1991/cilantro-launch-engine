@@ -1,12 +1,13 @@
 import {
   decideGateAction,
   demoPassMeetingTimeAction,
+  demoPassWrittenWindowAction,
   objectAction,
   overruleVetoAction,
   proposeGateAction,
   resolveDeadlockAction,
 } from "@/app/actions";
-import { DEADLOCK_HOURS } from "@/lib/rules/schedule";
+import { DEADLOCK_HOURS, WRITTEN_WINDOW_HOURS, writtenWindowEnds } from "@/lib/rules/schedule";
 import {
   canDecide,
   canObject,
@@ -64,11 +65,26 @@ function CouncilMeeting({ launch, user, gate }: { launch: Launch; user: User; ga
   const meeting = st.meeting?.round === st.round ? st.meeting : undefined;
   const object = canObject(user, launch, gate);
   const resolve = canResolveDeadlock(user, launch, gate);
-  const demo = meeting && st.status === "in_review" && !st.escalatedAt && (user.role === "experiment_lead" || user.role === "ceo");
-  const ceoCall = st.ceoResolution?.round === st.round ? st.ceoResolution : undefined;
+  const demo = meeting && st.status === "in_review" && !st.escalatedAt && (user.role === "experiment_lead" || user.role === "ceo");  const ceoCall = st.ceoResolution?.round === st.round ? st.ceoResolution : undefined;
+  const clockUser = user.role === "experiment_lead" || user.role === "ceo";
+  const writtenRound = launch.tier === 2 && requiredSeats(gate, launch.tier).length >= 2 && st.status === "in_review" && !meeting;
+  const windowEnds = writtenRound ? writtenWindowEnds(st) : undefined;
 
   return (
     <div className="mt-4 space-y-3">
+      {windowEnds && (
+        <div className="rounded-xl bg-cream px-4 py-3 text-sm">
+          <p>
+            <b>Written approval due by {dateTime(windowEnds)}</b> ({WRITTEN_WINDOW_HOURS} hours, Tier 2). Seats still open then turn the
+            round into a council meeting.
+          </p>
+          {clockUser && (
+            <form action={demoPassWrittenWindowAction.bind(null, launch.id, gate)} className="mt-2">
+              <button className={ghostButtonClass}>Demo: let {WRITTEN_WINDOW_HOURS} hours pass</button>
+            </form>
+          )}
+        </div>
+      )}
       {object.ok && (
         <details className="rounded-xl bg-cream px-4 py-3 text-sm">
           <summary className="cursor-pointer font-semibold">Object: call a council meeting</summary>
@@ -92,7 +108,16 @@ function CouncilMeeting({ launch, user, gate }: { launch: Launch; user: User; ga
                 : "Council meeting called (30 minutes)"}
           </p>
           <p className="mt-1">
-            {getUser(meeting.userId)?.name} ({ROLE_LABEL[meeting.role]}) objected on {dateTime(meeting.at)}: &ldquo;{meeting.reason}&rdquo;
+            {meeting.overdue ? (
+              <>
+                The {WRITTEN_WINDOW_HOURS}-hour written window passed on {dateTime(meeting.at)}: {meeting.reason}.
+              </>
+            ) : (
+              <>
+                {getUser(meeting.userId)?.name}
+                {meeting.role ? ` (${ROLE_LABEL[meeting.role]})` : ""} objected on {dateTime(meeting.at)}: &ldquo;{meeting.reason}&rdquo;
+              </>
+            )}
           </p>
           {!st.escalatedAt && (
             <p className="mt-1 text-xs text-muted">Each seat records its decision after the meeting. With no decision in {DEADLOCK_HOURS} hours, it goes to the CEO.</p>

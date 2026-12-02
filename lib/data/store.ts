@@ -22,10 +22,20 @@ import type {
 import { canObject, canResolveDeadlock, TASTE_LABEL } from "@/lib/rules/gates";
 import { canMarkUrgent, canRecordTests } from "@/lib/rules/permissions";
 import { pilotDaysRun } from "@/lib/rules/pilot";
-import { deadlockDue, reminderDue, DEADLOCK_HOURS } from "@/lib/rules/schedule";
+import { deadlockDue, reminderDue, DEADLOCK_HOURS, WRITTEN_WINDOW_HOURS, writtenWindowDue } from "@/lib/rules/schedule";
 import { suggestControlStores } from "@/lib/rules/controls";
 import { canEditRule, RULES, ruleValue, type RuleKey } from "@/lib/rules/rulebook";
-import { AGENT_LABEL, agentLevel, canSpotCheck, LEVEL_LABEL, monthlySample } from "@/lib/rules/spotcheck";
+import {
+  AGENT_LABEL,
+  agentLevel,
+  canConfirmAgent,
+  canSpotCheck,
+  confirmationBasis,
+  isConfirmed,
+  LEVEL_LABEL,
+  monthlySample,
+} from "@/lib/rules/spotcheck";
+import { budgetInput } from "@/lib/rules/budget";
 import { canOverrideCapacity, capacitySignature, DEFAULT_MAX_PREP_SECONDS, runCapacityCheck } from "@/lib/rules/capacity";
 import { canCompleteCloseOut, canConfirmEarlyStop, canPublish, closeOutTasks, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
 import { canCreateLaunch, canManageUsers } from "@/lib/rules/permissions";
@@ -42,6 +52,7 @@ import {
   PROPOSALS,
   pilotDesignAccess,
   requiredSeats,
+  seatStatus,
   thresholdsLocked,
   type GateContext,
 } from "@/lib/rules/gates";
@@ -140,7 +151,9 @@ function db(): Db {
   // Upgrade data saved by earlier milestones: Finance checks (M2) and gates (M3).
   let changed = false;
   for (const l of loaded.launches) {
-    if (!l.financeCheck) {
+    // Budget check (open items): launches not yet locked get the Finance agent's budget line.
+    const needsBudget = !l.lockedAt && (l.stage === "find" || l.stage === "design") && !l.financeCheck?.items.some((i) => i.label === "Launch budget");
+    if (!l.financeCheck || needsBudget) {
       refreshFinance(loaded, l);
       changed = true;
     }
@@ -243,7 +256,13 @@ function retier(d: Db, launch: Launch) {
  */
 function refreshFinance(d: Db, launch: Launch) {
   const prev = launch.financeCheck;
-  const next = runFinanceCheck(launch.spec, d.limits.categories[launch.category]);
+  const budget = budgetInput(
+    launch,
+    d.launches.filter((l) => l.id !== launch.id),
+    ruleValue(d.limits.quarter, "launchBudgetEgp"),
+    todayIso(),
+  );
+  const next = runFinanceCheck(launch.spec, d.limits.categories[launch.category], budget);
   const keepOverride = overrideStillApplies(prev?.override, next);
 
   if (prev?.override && !keepOverride) {
@@ -257,7 +276,13 @@ function refreshFinance(d: Db, launch: Launch) {
       }),
     );
   }
-  if (!prev || prev.result !== next.result || prev.marginPct !== next.marginPct || prev.priceEgp !== next.priceEgp) {
+  if (
+    !prev ||
+    prev.result !== next.result ||
+    prev.marginPct !== next.marginPct ||
+    prev.priceEgp !== next.priceEgp ||
+    (next.result === "block" && failingReasons(prev) !== failingReasons(next))
+  ) {
     d.audit.push(
       event({
         actor: "agent:finance",
@@ -351,6 +376,7 @@ export function overrideFinance(launchId: string, user: User, reason: string): L
     recordVersion: launch.version,
     marginPct: check.marginPct,
     priceEgp: check.priceEgp,
+    launchCostEgp: check.launchCostEgp,
   };
   d.audit.push(
     event({
@@ -478,7 +504,13 @@ function gateCtx(d: Db, launch: Launch): GateContext {
     today: todayIso(),
     menuSlots: d.limits.quarter.menuSlots,
     noticeWorkingDays: ruleValue(d.limits.quarter, "noticeWorkingDays"),
+    agentLevels: Object.fromEntries(Object.keys(AGENT_LABEL).map((a) => [a, agentLevel(a, d.spotChecks ?? [])])),
   };
+}
+
+/** The budget moved (a launch locked, or Finance changed the budget): re-check launches not yet locked. */
+function recheckBudgets(d: Db) {
+  for (const l of d.launches) if (!l.lockedAt && (l.stage === "find" || l.stage === "design")) refreshFinance(d, l);
 }
 
 export function getGateContext(launchId: string): GateContext {
@@ -625,6 +657,7 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
     launch.thresholdsLockedAt ??= launch.lockedAt;
     launch.stage = "prepare";
     d.audit.push(event({ actor: "system", action: "Spec locked", details: "Recipe, price, pilot targets, control stores and stop rule are now frozen.", ...base }));
+    recheckBudgets(d);
   } else if (gate === "G2") {
     launch.stage = "pilot";
     if (launch.pilotDesign) launch.pilotDesign.startDate = nowIso().slice(0, 10);
@@ -888,6 +921,61 @@ export function demoPassMeetingTime(launchId: string, user: User, gate: GateId) 
   runTimers();
 }
 
+const ROLE_NAMES: Partial<Record<Role, string>> = { ops_excellence: "Ops Excellence", marcom: "Marcom", quality: "Quality", ceo: "the CEO" };
+
+/** Demo only: let the 24-hour written window pass on a Tier 2 round, so the automatic meeting can be shown. Logged. */
+export function demoPassWrittenWindow(launchId: string, user: User, gate: GateId) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  if (user.role !== "experiment_lead" && user.role !== "ceo") throw new Error("Only the Experiment Lead or the CEO moves the demo clock.");
+  const st = launch.gates[gate];
+  if (launch.tier !== 2 || st.status !== "in_review" || !st.proposedAt || st.meeting?.round === st.round) {
+    throw new Error("There is no open Tier 2 written round.");
+  }
+  st.proposedAt = new Date(Date.parse(st.proposedAt) - WRITTEN_WINDOW_HOURS * 3_600_000).toISOString();
+  d.audit.push(
+    event({ actor: `user:${user.id}`, action: `Demo: ${WRITTEN_WINDOW_HOURS} hours passed on the written round`, launchId, recordVersion: launch.version, details: gateLabel(gate) }),
+  );
+  save(d);
+  runTimers();
+}
+
+/**
+ * An agent lowered by the spot-check: a person in the owning team confirms its current result on this launch.
+ * The confirmation covers this record version (or pilot day) only, and is logged.
+ */
+export function confirmAgentResult(launchId: string, user: User, agent: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const level = agentLevel(agent, d.spotChecks ?? []);
+  const allowed = canConfirmAgent(user, agent, level);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const today = todayIso();
+  if (isConfirmed(agent, launch, today)) throw new Error("Already confirmed for this version.");
+  const basis = confirmationBasis(agent, launch, today);
+  launch.agentConfirmations = [...(launch.agentConfirmations ?? []), { agent, basis, userId: user.id, at: nowIso() }];
+  const label = AGENT_LABEL[agent] ?? agent;
+  const result =
+    agent === "tiering"
+      ? `Tier ${launch.tier}`
+      : agent === "finance"
+        ? launch.financeCheck?.result === "pass" ? "Passes" : launch.financeCheck?.override ? "Blocked, overridden" : "Blocked"
+        : agent === "capacity"
+          ? launch.capacityCheck?.result === "pass" ? "Passes" : launch.capacityCheck?.override ? "Blocked, overridden" : "Blocked"
+          : `Readout for pilot ${basis}`;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Confirmed the ${label} result`,
+      launchId,
+      recordVersion: launch.version,
+      details: `${result}. The agent is at ${LEVEL_LABEL[level]}, so a person confirms its result (${basis}).`,
+    }),
+  );
+  for (const g of ["G0", "G1", "G3"] as const) if (launch.gates[g].status === "in_review") settleGate(d, launch, g);
+  save(d);
+}
+
 /**
  * Timed jobs, run on every page load: deadlock escalation after 48 hours (T33) and the Pilot Analyst's
  * reminders 3, 2 and 1 days before a pilot ends (T38). Each is logged once.
@@ -897,17 +985,42 @@ export function runTimers(now = nowIso()) {
   let changed = false;
   for (const launch of d.launches) {
     for (const st of Object.values(launch.gates ?? {})) {
+      // Tier 2: seats still open 24 hours after submission → the written round becomes a council meeting.
+      const seats = requiredSeats(st.gate, launch.tier);
+      const pending = seats.filter((r) => seatStatus(st, r).status === "pending");
+      if (writtenWindowDue(st, launch.tier, seats.length, pending.length, now)) {
+        const who = pending.map((r) => ROLE_NAMES[r] ?? r).join(", ");
+        st.meeting = {
+          round: st.round,
+          userId: "system",
+          reason: `no written decision from ${who} within ${WRITTEN_WINDOW_HOURS} hours`,
+          at: now,
+          overdue: true,
+        };
+        const owner = d.users.find((u) => u.id === launch.ownerId)?.name;
+        d.audit.push(
+          event({
+            actor: "system",
+            action: `${gateLabel(st.gate)}: ${WRITTEN_WINDOW_HOURS}-hour written window passed, council meeting called`,
+            launchId: launch.id,
+            recordVersion: launch.version,
+            details: `Round ${st.round}. Still waiting for ${who}. Sent to: ${[...namesFor(d, seats), ...(owner ? [owner] : [])].join(", ")}. With no decision in ${DEADLOCK_HOURS} hours, it goes to the CEO.`,
+          }),
+        );
+        changed = true;
+      }
       if (!deadlockDue(st, now)) continue;
       st.escalatedAt = now;
       st.status = "waiting_exception";
       const objector = d.users.find((u) => u.id === st.meeting?.userId)?.name ?? "A council member";
+      const since = st.meeting?.overdue ? "the meeting was called" : `${objector}'s objection`;
       d.audit.push(
         event({
           actor: "system",
           action: `${gateLabel(st.gate)} deadlock escalated to the CEO`,
           launchId: launch.id,
           recordVersion: launch.version,
-          details: `No decision ${DEADLOCK_HOURS} hours after ${objector}'s objection. Sent to: ${namesFor(d, ["ceo"]).join(", ")}.`,
+          details: `No decision ${DEADLOCK_HOURS} hours after ${since}. Sent to: ${namesFor(d, ["ceo"]).join(", ")}.`,
         }),
       );
       changed = true;
@@ -1002,6 +1115,7 @@ export function updateRule(user: User, key: RuleKey, value: number) {
   d.limits.quarter[key] = value;
   d.audit.push(event({ actor: `user:${user.id}`, action: "Changed a rule", details: `${def.label}: ${before} → ${value} ${def.unit}` }));
   if (key === "maxPrepSeconds") for (const l of d.launches) refreshCapacity(d, l);
+  if (key === "launchBudgetEgp") recheckBudgets(d);
   save(d);
 }
 

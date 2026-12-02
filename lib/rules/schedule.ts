@@ -2,7 +2,7 @@
  * Calendar rules: store notice before a pilot (working days, Sunday to Thursday in Egypt),
  * pilot-end reminders and the 48-hour council deadlock timer. Pure functions.
  */
-import type { GateState, Launch } from "@/lib/types";
+import type { GateState, Launch, Tier } from "@/lib/types";
 
 export const DEFAULT_NOTICE_WORKING_DAYS = 5;
 export const DEADLOCK_HOURS = 48;
@@ -44,6 +44,22 @@ export function reminderDue(launch: Launch, daysRun: number): number | undefined
   if (!REMINDER_DAYS.includes(left)) return undefined;
   if (launch.pilotReminders?.some((r) => r.daysLeft === left)) return undefined;
   return left;
+}
+
+/** Tier 2: the council approves in writing within 24 hours of the submission. */
+export const WRITTEN_WINDOW_HOURS = 24;
+
+export function writtenWindowEnds(state: GateState): string | undefined {
+  if (!state.proposedAt) return undefined;
+  return new Date(Date.parse(state.proposedAt) + WRITTEN_WINDOW_HOURS * 3_600_000).toISOString();
+}
+
+/** A Tier 2 written round where some seats still haven't decided 24 hours after submission becomes a council meeting. */
+export function writtenWindowDue(state: GateState, tier: Tier, seatCount: number, pendingSeats: number, nowIso: string): boolean {
+  if (tier !== 2 || seatCount < 2 || pendingSeats === 0 || state.status !== "in_review") return false;
+  if (state.meeting?.round === state.round) return false;
+  const ends = writtenWindowEnds(state);
+  return Boolean(ends && Date.parse(nowIso) >= Date.parse(ends));
 }
 
 /** A council meeting with no decision 48 hours after the objection goes to the CEO. */

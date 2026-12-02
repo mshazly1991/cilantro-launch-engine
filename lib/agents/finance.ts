@@ -6,10 +6,12 @@
 import type { CategoryLimits, FinanceCheck, FinanceOverride, Spec } from "@/lib/types";
 import { bomCostEgp, marginPct, priceWithinBand } from "@/lib/rules/cost";
 import { egp, pct } from "@/lib/format";
+import type { BudgetInput } from "@/lib/rules/budget";
 
-export type FinanceResult = Pick<FinanceCheck, "result" | "items" | "costEgp" | "marginPct" | "priceEgp">;
+export type FinanceResult = Pick<FinanceCheck, "result" | "items" | "costEgp" | "marginPct" | "priceEgp" | "launchCostEgp">;
 
-export function runFinanceCheck(spec: Spec, band: CategoryLimits): FinanceResult {
+/** `budget` adds the quarterly launch-budget check (launch cost against what is left this quarter). */
+export function runFinanceCheck(spec: Spec, band: CategoryLimits, budget?: BudgetInput): FinanceResult {
   const costEgp = bomCostEgp(spec);
   const margin = marginPct(spec);
   const price = spec.proposedPriceEgp;
@@ -32,19 +34,34 @@ export function runFinanceCheck(spec: Spec, band: CategoryLimits): FinanceResult
     },
   ];
 
+  if (budget) {
+    const left = Math.max(0, budget.limitEgp - budget.usedEgp);
+    items.push({
+      label: "Launch budget",
+      ok: budget.launchCostEgp <= left,
+      detail: `Launch cost ${egp(budget.launchCostEgp)} (capex ${egp(budget.capexEgp)} + pilot stock ${egp(budget.pilotStockEgp)}) against ${egp(left)} left of ${egp(budget.limitEgp)} in ${budget.quarter}`,
+    });
+  }
+
   return {
     result: items.every((i) => i.ok) ? "pass" : "block",
     items,
     costEgp,
     marginPct: margin,
     priceEgp: price,
+    ...(budget ? { launchCostEgp: budget.launchCostEgp } : {}),
   };
 }
 
-/** An override covers one specific block. If the price or margin moves, it lapses and the agent re-decides. */
+/** An override covers one specific block. If the price, margin or launch cost moves, it lapses and the agent re-decides. */
 export function overrideStillApplies(override: FinanceOverride | undefined, next: FinanceResult): boolean {
   if (!override) return false;
-  return next.result === "block" && override.marginPct === next.marginPct && override.priceEgp === next.priceEgp;
+  return (
+    next.result === "block" &&
+    override.marginPct === next.marginPct &&
+    override.priceEgp === next.priceEgp &&
+    (override.launchCostEgp ?? next.launchCostEgp) === next.launchCostEgp
+  );
 }
 
 export type FinanceStatus = "pass" | "block" | "overridden" | "not_run";

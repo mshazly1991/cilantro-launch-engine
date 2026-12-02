@@ -22,6 +22,7 @@ import { PACK_TEAM_LABEL, PACK_TEAMS, packsWaiting } from "@/lib/rules/packs";
 import { CASE_AGAINST_HEADING, EARLY_CALL_DAY, pilotDaysRun } from "@/lib/rules/pilot";
 import { daysLive, menuSlots, nextCheckpoint } from "@/lib/rules/portfolio";
 import { DEFAULT_NOTICE_WORKING_DAYS, earliestPilotStart, noticeOk } from "@/lib/rules/schedule";
+import { AGENT_LABEL, AGENT_LEVELS, CONFIRMER, GATE_AGENTS, isConfirmed, LEVEL_LABEL, needsConfirmation } from "@/lib/rules/spotcheck";
 
 export const GATES: GateId[] = ["G0", "G1", "G2", "G3", "G4"];
 
@@ -101,6 +102,8 @@ export interface GateContext {
   menuSlots: number;
   /** IT's rule: working days of store notice between Gate 1 and the pilot start. */
   noticeWorkingDays?: number;
+  /** Current autonomy level per agent, from the monthly spot-check. */
+  agentLevels?: Record<string, number>;
 }
 
 export const TASTE_LABEL = { good: "Good", rework: "Rework", reject: "Reject" } as const;
@@ -122,6 +125,33 @@ function pilotStores(l: Launch): string[] {
 }
 
 export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): CheckItem[] {
+  return [...baseChecks(gate, launch, ctx), ...confirmationChecks(gate, launch, ctx)];
+}
+
+/** An agent lowered by the spot-check: its result counts only once the owning team confirms it. */
+function confirmationChecks(gate: GateId, launch: Launch, ctx: GateContext): CheckItem[] {
+  return (GATE_AGENTS[gate] ?? [])
+    .filter((a) => needsConfirmation(a, ctx.agentLevels?.[a] ?? AGENT_LEVELS[a] ?? 1))
+    .map((a) => {
+      const ok = isConfirmed(a, launch, ctx.today);
+      return {
+        label: `${AGENT_LABEL[a]} result confirmed`,
+        ok,
+        detail: ok
+          ? `Confirmed by ${ROLE_NAME[CONFIRMER[a]]} (agent at ${LEVEL_LABEL[ctx.agentLevels?.[a] ?? 1]})`
+          : `Agent lowered to ${LEVEL_LABEL[ctx.agentLevels?.[a] ?? 1]} by the spot-check. ${ROLE_NAME[CONFIRMER[a]]} confirms its result`,
+      };
+    });
+}
+
+const ROLE_NAME: Partial<Record<Role, string>> = {
+  quality: "Quality",
+  finance: "Finance",
+  ops_excellence: "Ops Excellence",
+  experiment_lead: "the Experiment Lead",
+};
+
+function baseChecks(gate: GateId, launch: Launch, ctx: GateContext): CheckItem[] {
   const spec = launch.spec;
   if (gate === "G0") {
     return [

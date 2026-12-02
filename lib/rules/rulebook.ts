@@ -36,7 +36,7 @@ export const RULES: RuleDef[] = [
   { key: "stockCoverDays", label: "Launch stock cover", unit: "days", owner: "supply", enforcedBy: "Pilot Analyst rollout plan", min: 7, max: 180, fallback: DEFAULT_STOCK_COVER_DAYS },
   { key: "complaintsBaselinePer1000", label: "Complaints baseline", unit: "per 1,000 units", owner: "quality", enforcedBy: "Scale rule (computed by code)", min: 0, max: 50, fallback: DEFAULT_COMPLAINTS_BASELINE },
   { key: "menuSlots", label: "New-item menu slots (one in, one out)", unit: "slots", owner: "ceo", enforcedBy: "Gate 3 Scale check", min: 1, max: 20, fallback: 3 },
-  { key: "launchBudgetEgp", label: "Quarterly launch budget", unit: "EGP", owner: "finance", enforcedBy: "Not checked automatically yet", min: 0, max: 100_000_000, fallback: 1_500_000 },
+  { key: "launchBudgetEgp", label: "Quarterly launch budget", unit: "EGP", owner: "finance", enforcedBy: "Finance agent: launch cost (capex + pilot stock) against what is left this quarter", min: 0, max: 100_000_000, fallback: 1_500_000 },
 ];
 
 export const ruleValue = (q: QuarterLimits, key: RuleKey): number => q[key] ?? RULES.find((r) => r.key === key)!.fallback;

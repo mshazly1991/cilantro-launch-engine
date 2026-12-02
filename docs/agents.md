@@ -12,7 +12,7 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 
 ### Finance agent (rule-based) – checker with automatic block
 - **Input:** BOM cost, proposed price, category margin band and price band (set by Finance), launch budget remaining.
-- **Checks:** gross margin % ≥ band minimum; price within band; pilot cost within budget.
+- **Checks:** gross margin % ≥ band minimum; price within band; launch cost (capex + pilot stock) within what is left of the quarter's budget.
 - **Output:** PASS or BLOCK with the reasons and numbers (EGP).
 - **Override:** only a user with role Finance, with a written reason; logged.
 - **Never:** sets the final price.
@@ -49,6 +49,9 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 - As built (`lib/rules/portfolio.ts`): six measures, each pass / watch / fail with its source: sales vs forecast (fail under 70%), attachment, repeat buyers (fail under 15%), complaints per 1,000 (fail over 5), gross margin vs the Finance minimum, and net range growth after cannibalisation (fail below 0).
 - KILL if sales fail and either net growth or repeat fails, or 3+ measures fail. FIX on any fail or 2+ on watch. Otherwise KEEP. Always lists the case against.
 - **Never:** decides. The council (Ops Excellence, Marcom, Quality; plus the CEO for Tier 3) decides at G4.
+
+### Autonomy after the spot-check
+- An error found in the monthly spot-check lowers the agent one level. When the Tiering, Finance, Ops capacity or Pilot Analyst agent is below Level 3, its result on a launch counts at the gate only after a person confirms it: Quality (tier), Finance (Finance check), Ops Excellence (capacity), the Experiment Lead (readout). Each confirmation is logged and lapses when the record version (or pilot day) changes.
 
 ## Next agents (milestones 7 and 8)
 

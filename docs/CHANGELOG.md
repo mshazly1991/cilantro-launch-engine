@@ -1,5 +1,12 @@
 # Changelog
 
+## Open items closed (2026-12-02)
+
+- **Tier 2 24-hour window:** if any seat still hasn't decided 24 hours after a Tier 2 council submission, the written round automatically becomes a council meeting. It's logged, the seats and the owner are told, and the 48-hour deadlock clock to the CEO starts. Gate 1 shows "Written approval due by …", and there's a logged demo button to let the 24 hours pass.
+- **Launch budget:** the Finance agent now checks launch cost (capex plus pilot stock) against what's left of Finance's quarterly budget. Launches that passed Gate 1 this quarter count as spent. When a launch locks or Finance changes the budget, unlocked launches are checked again. Only Finance overrides a budget block, and the override lapses if the cost changes. The Rules page now says the Finance agent checks it.
+- **Autonomy enforced:** once the spot-check lowers the Tiering, Finance, Ops capacity or Pilot Analyst agent below Level 3, the gate needs a person from the owning team to confirm that agent's result. New "Agent Results to Confirm" card on the launch page. Each confirmation is logged and lapses when the record changes.
+- Tests: the spot-check test moved to the end of its file, because it lowers a random agent and spot-checks survive a reset. 120 tests passing (6 new). Type check and build clean. Checked in the browser on Kretze Pretzels: a lowered tiering agent blocks Gate 1 until Quality confirms, then submit, then the 24-hour window turns into a meeting. Also checked the budget line on Cheesecake Range, and there's no sideways scroll on a phone. Demo data restored afterwards.
+
 ## Spec alignment – Should tests (2026-12-02)
 
 - **T32 objection → meeting:** any seat in a written council round can object with a reason. The gate shows "Council meeting called (30 minutes)" and the other seats and the owner are notified (logged).

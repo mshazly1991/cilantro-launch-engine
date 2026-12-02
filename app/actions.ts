@@ -31,6 +31,8 @@ import {
   objectAtGate,
   resolveDeadlock,
   demoPassMeetingTime,
+  demoPassWrittenWindow,
+  confirmAgentResult,
   recordTasteTest,
   recordCustomerTest,
   markUrgent,
@@ -434,6 +436,18 @@ export async function resolveDeadlockAction(launchId: string, gate: string, form
 export async function demoPassMeetingTimeAction(launchId: string, gate: string) {
   const user = await getCurrentUser();
   demoPassMeetingTime(launchId, user, gateId(gate));
+  done(launchId);
+}
+
+export async function demoPassWrittenWindowAction(launchId: string, gate: string) {
+  const user = await getCurrentUser();
+  demoPassWrittenWindow(launchId, user, gateId(gate));
+  done(launchId);
+}
+
+export async function confirmAgentAction(launchId: string, agent: string) {
+  const user = await getCurrentUser();
+  confirmAgentResult(launchId, user, agent);
   done(launchId);
 }
 

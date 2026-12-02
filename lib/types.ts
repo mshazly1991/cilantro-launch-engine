@@ -106,6 +106,8 @@ export interface FinanceOverride {
   /** The numbers the override was granted for. If they change, the override lapses. */
   marginPct: number;
   priceEgp: number;
+  /** Launch cost the override was granted for (budget check). */
+  launchCostEgp?: number;
 }
 
 export interface FinanceCheck {
@@ -114,6 +116,8 @@ export interface FinanceCheck {
   costEgp: number;
   marginPct: number;
   priceEgp: number;
+  /** Capex plus pilot stock, checked against the quarter's launch budget. */
+  launchCostEgp?: number;
   checkedAt: string;
   recordVersion: number;
   override?: FinanceOverride;
@@ -183,7 +187,15 @@ export interface GateState {
   approvals: Approval[];
   decidedAt?: string;
   /** A seat objected to the written round: it becomes a 30-minute council meeting. Others are notified. */
-  meeting?: { round: number; userId: string; role: Role; reason: string; at: string };
+  meeting?: {
+    round: number;
+    userId: string;
+    role?: Role;
+    reason: string;
+    at: string;
+    /** Tier 2: the 24-hour written window passed with seats still open, so the system called the meeting. */
+    overdue?: boolean;
+  };
   /** No decision 48 hours after the objection: escalated to the CEO. */
   escalatedAt?: string;
   /** The CEO's call on a deadlock. Clears every seat except Quality, whose food-safety say stays absolute. */
@@ -267,6 +279,8 @@ export interface Launch {
   urgent?: { userId: string; reason: string; at: string };
   /** W18: reminders the Pilot Analyst sent the Launch Owner (days left). */
   pilotReminders?: { daysLeft: number; at: string }[];
+  /** An agent below its starting autonomy: a person in the owning team confirms its result before it counts. */
+  agentConfirmations?: { agent: string; basis: string; userId: string; at: string }[];
   version: number;
   /** The record (recipe, price) freezes at Gate 1. Iterate reopens it. */
   lockedAt?: string;

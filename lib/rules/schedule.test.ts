@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEvent, GateState, Launch, Role, SpotCheck, Store } from "@/lib/types";
-import { addWorkingDays, deadlockDue, earliestPilotStart, isWorkingDay, noticeOk, reminderDue } from "@/lib/rules/schedule";
+import {
+  addWorkingDays,
+  deadlockDue,
+  earliestPilotStart,
+  isWorkingDay,
+  noticeOk,
+  reminderDue,
+  writtenWindowDue,
+  writtenWindowEnds,
+} from "@/lib/rules/schedule";
 import { suggestControlStores } from "@/lib/rules/controls";
 import { canEditRule, ruleValue } from "@/lib/rules/rulebook";
-import { agentLevel, canSpotCheck, monthlySample } from "@/lib/rules/spotcheck";
-import { evaluateGate } from "@/lib/rules/gates";
+import { agentLevel, canConfirmAgent, canSpotCheck, confirmationBasis, isConfirmed, monthlySample } from "@/lib/rules/spotcheck";
+import { evaluateGate, gateChecks, type GateContext } from "@/lib/rules/gates";
+import { budgetUsedEgp, launchCostEgp, pilotStockEgp, quarterOf } from "@/lib/rules/budget";
 
 const as = (role: Role) => ({ id: `u-${role}`, name: role, role });
 
@@ -99,5 +109,70 @@ describe("monthly spot-check", () => {
     expect(agentLevel("finance", [])).toBe(3);
     expect(agentLevel("finance", [err("finance")])).toBe(2);
     expect(agentLevel("brief", [err("brief")])).toBe(1);
+  });
+});
+
+describe("Tier 2 written window (24 hours)", () => {
+  const st = (over: Partial<GateState> = {}): GateState => ({
+    gate: "G1",
+    status: "in_review",
+    round: 1,
+    approvals: [],
+    proposedAt: "2026-12-01T09:00:00Z",
+    ...over,
+  });
+  it("turns into a meeting only for Tier 2 council rounds with seats still open after 24 hours", () => {
+    expect(writtenWindowEnds(st())).toBe("2026-12-02T09:00:00.000Z");
+    expect(writtenWindowDue(st(), 2, 3, 2, "2026-12-02T08:59:00Z")).toBe(false);
+    expect(writtenWindowDue(st(), 2, 3, 2, "2026-12-02T09:00:00Z")).toBe(true);
+    expect(writtenWindowDue(st(), 1, 3, 2, "2026-12-09T00:00:00Z")).toBe(false); // Tier 1
+    expect(writtenWindowDue(st(), 2, 1, 1, "2026-12-09T00:00:00Z")).toBe(false); // single seat
+    expect(writtenWindowDue(st(), 2, 3, 0, "2026-12-09T00:00:00Z")).toBe(false); // everyone decided
+    const met = st({ meeting: { round: 1, userId: "u-marcom", role: "marcom", reason: "x", at: "" } });
+    expect(writtenWindowDue(met, 2, 3, 2, "2026-12-09T00:00:00Z")).toBe(false);
+  });
+});
+
+describe("quarterly launch budget", () => {
+  const launch = (over: Partial<Launch> = {}) =>
+    ({
+      spec: { capexEgp: 50_000, forecastUnitsPerStorePerDay: 10, ingredients: [{ qty: 1, unitCostEgp: 20 }] },
+      pilotDesign: { testStoreIds: ["S01", "S02"], durationDays: 14 },
+      ...over,
+    }) as unknown as Launch;
+  it("costs capex plus pilot stock, and counts launches locked this quarter", () => {
+    expect(pilotStockEgp(launch())).toBe(20 * 10 * 2 * 14);
+    expect(launchCostEgp(launch())).toBe(50_000 + 5_600);
+    expect(quarterOf("2026-12-02")).toBe("2026-Q4");
+    const others = [launch({ lockedAt: "2026-10-05T00:00:00Z" }), launch({ lockedAt: "2026-09-30T00:00:00Z" }), launch()];
+    expect(budgetUsedEgp(others, "2026-12-02")).toBe(55_600);
+  });
+});
+
+describe("lowered agents need the owning team to confirm (autonomy enforcement)", () => {
+  const base = {
+    id: "L-x",
+    version: 4,
+    tier: 1,
+    stage: "design",
+    spec: { description: "", ingredients: [], standards: [], equipment: [], forecastUnitsPerStorePerDay: 0, proposedPriceEgp: 0 },
+  } as unknown as Launch;
+  const ctx = (levels: Record<string, number>): GateContext => ({ others: [], stores: [], maxLivePilotsPerArea: 2, today: "2026-12-02", menuSlots: 3, agentLevels: levels });
+  const confirms = (l: Launch, levels: Record<string, number>) => gateChecks("G1", l, ctx(levels)).filter((c) => c.label.endsWith("result confirmed"));
+  it("adds a check only for agents below Level 3, and the confirmation lapses when the record changes", () => {
+    expect(confirms(base, { finance: 3, tiering: 3, capacity: 3 })).toHaveLength(0);
+    expect(confirms(base, { finance: 2, tiering: 3, capacity: 3 }).map((c) => c.ok)).toEqual([false]);
+    const done = { ...base, agentConfirmations: [{ agent: "finance", basis: confirmationBasis("finance", base, "2026-12-02"), userId: "u-f", at: "" }] };
+    expect(isConfirmed("finance", done, "2026-12-02")).toBe(true);
+    expect(confirms(done, { finance: 2 }).map((c) => c.ok)).toEqual([true]);
+    expect(isConfirmed("finance", { ...done, version: 5 }, "2026-12-02")).toBe(false);
+  });
+  it("only the owning team confirms; an agent at Level 3 has nothing to confirm", () => {
+    expect(canConfirmAgent(as("finance"), "finance", 2).ok).toBe(true);
+    expect(canConfirmAgent(as("launch_owner"), "finance", 2).ok).toBe(false);
+    expect(canConfirmAgent(as("ceo"), "capacity", 1).ok).toBe(false);
+    expect(canConfirmAgent(as("ops_excellence"), "capacity", 1).ok).toBe(true);
+    expect(canConfirmAgent(as("finance"), "finance", 3).ok).toBe(false);
+    expect(canConfirmAgent(as("finance"), "brief", 1).ok).toBe(false);
   });
 });

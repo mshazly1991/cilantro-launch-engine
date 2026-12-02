@@ -34,8 +34,9 @@ export default async function SpotCheckPage() {
           ))}
         </ul>
         <p className="mt-3 text-xs text-muted">
-          In this version the level is recorded and shown. Limiting what a lowered agent may do on its own comes with the Setup
-          and Guardian agents (milestone 8).
+          Below Level 3, the Tiering, Finance, Ops capacity and Pilot Analyst results no longer count on their own: a person in the
+          owning team (Quality, Finance, Ops Excellence, the Experiment Lead) confirms each result on the launch page before the
+          gate accepts it.
         </p>
       </Card>
 

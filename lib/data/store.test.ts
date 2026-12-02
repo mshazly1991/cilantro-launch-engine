@@ -288,20 +288,6 @@ describe("spec alignment (Must tests)", () => {
     store.setUserRole(admin, "u-marcom", "marcom");
   });
 
-  it("T26 (spot-check run here while agent outputs exist): Finance marks an error and the agent's level drops", () => {
-    const sc = store.getSpotCheck();
-    expect(sc.sample.length).toBeGreaterThan(0);
-    const first = sc.sample[0];
-    expect(() => store.recordSpotCheck(user("u-ceo"), first.id, "correct", "")).toThrow(/Finance and Quality/);
-    expect(() => store.recordSpotCheck(user("u-finance"), first.id, "error", "bad")).toThrow(/10 characters/);
-    const agent = first.actor.slice(6);
-    const before = sc.agents.find((a) => a.agent === agent)?.level ?? 1;
-    store.recordSpotCheck(user("u-finance"), first.id, "error", "Used last month's limits, not this month's");
-    const after = store.getSpotCheck().agents.find((a) => a.agent === agent)?.level ?? 1;
-    expect(after).toBe(Math.max(1, before - 1));
-    expect(() => store.recordSpotCheck(user("u-quality"), first.id, "correct", "")).toThrow(/Already/);
-  });
-
   it("T26: every audit entry carries the actor's role", () => {
     const log = store.listAudit();
     expect(log.find((e) => e.action === "Changed a role")?.role).toBe("admin");
@@ -393,5 +379,78 @@ describe("Should tests", () => {
     expect(store.listAudit().find((e) => e.action === "Changed a rule")?.details).toMatch(/90 → 130 seconds/);
     store.updateRule(user("u-quality"), "complaintsBaselinePer1000", 2);
     expect(store.getReadout("L-001").conditions[4].detail).toMatch(/against (2|\d)/);
+  });
+});
+
+describe("Open items: written window, budget, autonomy", () => {
+  beforeAll(() => store.resetToSample(user("u-ceo")));
+
+  it("Tier 2: seats still open 24 hours after submission turn the written round into a council meeting", () => {
+    const l = store.getLaunch("L-002")!;
+    expect(l.tier).toBe(2);
+    store.proposeGate("L-002", user("u-khadija"), "G1");
+    store.decideGate("L-002", user("u-quality"), "G1", "approve", "");
+    store.runTimers();
+    expect(store.getLaunch("L-002")!.gates!.G1.meeting).toBeUndefined();
+    expect(() => store.demoPassWrittenWindow("L-002", user("u-khadija"), "G1")).toThrow(/Experiment Lead or the CEO/);
+    store.demoPassWrittenWindow("L-002", user("u-exp"), "G1");
+    const g1 = store.getLaunch("L-002")!.gates!.G1;
+    expect(g1.meeting?.overdue).toBe(true);
+    expect(g1.meeting?.reason).toMatch(/Ops Excellence, Marcom/);
+    expect(store.listAudit("L-002").some((e) => /24-hour written window passed/.test(e.action))).toBe(true);
+    // From here the 48-hour deadlock clock runs as for an objection.
+    store.demoPassMeetingTime("L-002", user("u-exp"), "G1");
+    expect(store.getLaunch("L-002")!.gates!.G1.status).toBe("waiting_exception");
+    expect(() => store.demoPassWrittenWindow("L-002", user("u-exp"), "G1")).toThrow(/no open Tier 2/);
+  });
+
+  it("Budget: the Finance agent blocks a launch that costs more than what is left this quarter", () => {
+    // L-003 (Cheesecake Range) carries 450,000 EGP of capex.
+    const fin = () => store.getLaunch("L-003")!.financeCheck!;
+    const item = () => fin().items.find((i) => i.label === "Launch budget")!;
+    expect(item().ok).toBe(true);
+    expect(item().detail).toMatch(/capex .* pilot stock .* left of/);
+    expect(() => store.updateRule(user("u-ceo"), "launchBudgetEgp", 1000)).toThrow(/owns/);
+    store.updateRule(user("u-finance"), "launchBudgetEgp", 400_000);
+    expect(item().ok).toBe(false);
+    expect(fin().result).toBe("block");
+    expect(store.listAudit("L-003").some((e) => e.action === "Finance check blocked" && /Launch budget/.test(e.details))).toBe(true);
+    store.updateRule(user("u-finance"), "launchBudgetEgp", 1_500_000);
+    expect(item().ok).toBe(true);
+  });
+
+  it("T26 + autonomy: an error lowers the agent; below Level 3 its result needs the owning team to confirm", async () => {
+    const { CONFIRMER, GATE_AGENTS } = await import("@/lib/rules/spotcheck");
+    const { gateChecks, nextGate } = await import("@/lib/rules/gates");
+    const sc = store.getSpotCheck();
+    expect(sc.sample.length).toBeGreaterThan(0);
+    const first = sc.sample[0];
+    expect(() => store.recordSpotCheck(user("u-ceo"), first.id, "correct", "")).toThrow(/Finance and Quality/);
+    expect(() => store.recordSpotCheck(user("u-finance"), first.id, "error", "bad")).toThrow(/10 characters/);
+    const agent = first.actor.slice(6);
+    const before = sc.agents.find((a) => a.agent === agent)?.level ?? 1;
+    store.recordSpotCheck(user("u-finance"), first.id, "error", "Used last month's limits, not this month's");
+    const after = store.getSpotCheck().agents.find((a) => a.agent === agent)?.level ?? 1;
+    expect(after).toBe(Math.max(1, before - 1));
+    expect(() => store.recordSpotCheck(user("u-quality"), first.id, "correct", "")).toThrow(/Already/);
+
+    // The sample is random, so test enforcement on whichever agent was lowered.
+    const launch = store.listLaunches().find((l) => {
+      const g = nextGate(l);
+      return g && (GATE_AGENTS[g] ?? []).includes(agent);
+    });
+    if (!(agent in CONFIRMER) || after >= 3 || !launch) {
+      expect(store.getGateContext("L-007").agentLevels?.finance).toBe(3);
+      return;
+    }
+    const label = (c: { label: string }) => c.label.endsWith("result confirmed");
+    const checks = () => gateChecks(nextGate(launch)!, store.getLaunch(launch.id)!, store.getGateContext(launch.id));
+    expect(checks().find(label)?.ok).toBe(false);
+    expect(() => store.confirmAgentResult(launch.id, user("u-ceo"), agent)).toThrow(/owning team|owns/);
+    const confirmer = store.listUsers().find((u) => u.role === CONFIRMER[agent])!;
+    store.confirmAgentResult(launch.id, confirmer, agent);
+    expect(checks().find(label)?.ok).toBe(true);
+    expect(() => store.confirmAgentResult(launch.id, confirmer, agent)).toThrow(/Already confirmed/);
+    expect(store.listAudit(launch.id)[0].action).toMatch(/^Confirmed the /);
   });
 });

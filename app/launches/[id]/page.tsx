@@ -28,6 +28,7 @@ import { CapacityCard } from "@/components/CapacityCard";
 import { CloseOutCard } from "@/components/CloseOutCard";
 import { NoticeCard } from "@/components/NoticeCard";
 import { TastingCard } from "@/components/TastingCard";
+import { AgentConfirmCard } from "@/components/AgentConfirmCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -91,6 +92,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       </div>
 
       <GatesPanel launch={launch} user={user} ctx={ctx} menuProposal={menu.due ? menu.proposal : undefined} />
+
+      <AgentConfirmCard launch={launch} user={user} />
 
       <CloseOutCard launch={launch} user={user} />
 
