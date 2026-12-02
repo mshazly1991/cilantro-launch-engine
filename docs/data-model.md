@@ -87,3 +87,12 @@ id, name, role: 'launch_owner' | 'ops_excellence' | 'marcom' | 'quality' | 'fina
 
 ## AuditEvent
 id, at, actor ('user:<id>' | 'agent:<name>'), action, launchId, recordVersion, details, reason?. Append-only.
+
+## WaitingItem (milestone 10, computed, not stored)
+`{ key, kind: 'pack' | 'gate_seat' | 'finance_block' | 'ceo_exception' | 'pack_changes' | 'council_pick' | 'setup_list' | 'guardian_flag', userId, launchId?, ideaId?, title, href, since }`. Worked out from the records by `lib/rules/waiting.ts` each time it's shown; `key` is stable for the same item (e.g. `gate_seat:L-002:G2:round-1:quality`), so milestone 11 can tell a new item from one already notified.
+
+## Notification (milestone 11)
+`{ id, channel: 'slack_dm' | 'slack_channel', userId?, slackChannel?, itemKey?, kind: 'waiting' | 'council_digest', text, href, status: 'sent' | 'failed', error?, sentAt }`. At most one `slack_dm` per user and `itemKey`; one `council_digest` per month. Each send (or failure) is also an AuditEvent with actor `system`. Notifications only inform and link; no decision is taken in Slack.
+
+## SlackLink (milestone 11)
+`{ userId, slackUserId, linkedBy, linkedAt }`. One Slack user per app user, set up after real sign-in; a DM goes only to a linked user.

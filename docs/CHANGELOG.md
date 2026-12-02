@@ -1,5 +1,9 @@
 # Changelog
 
+## Plan: notifications (2026-12-02)
+
+- Docs only. Build plan gains milestone 10 ("Waiting for you", an in-app list of every item needing the viewer's action, with the rules in `lib/rules/waiting.ts`) and milestone 11 (real logins, then Slack DMs with an Open button and a monthly Launch Council digest; approvals stay in the app). PRD and data model updated (WaitingItem, Notification, SlackLink).
+
 ## Milestone 9: Share (2026-12-02)
 
 - README rewritten: status, run steps, optional Claude key, checks, a 12-step demo walkthrough by role, and how to host a shared demo. It also explains why a serverless host can't keep changes until the Supabase data layer lands.
