@@ -1,0 +1,164 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { createLaunch, getLaunch, getUser, mutateLaunch, resetToSample } from "@/lib/data/store";
+import { getCurrentUser, VIEW_AS_COOKIE } from "@/lib/session";
+import { canCreateLaunch, canEditSpec } from "@/lib/rules/permissions";
+import { egp } from "@/lib/format";
+import type { Category } from "@/lib/types";
+
+const CATEGORIES: Category[] = ["hot_beverage", "cold_beverage", "food", "bakery", "dessert"];
+
+function num(v: FormDataEntryValue | null, label: string, { min = 0 } = {}): number {
+  const n = Number(String(v ?? "").trim());
+  if (!Number.isFinite(n) || n < min) throw new Error(`${label} must be a number of at least ${min}.`);
+  return n;
+}
+
+function text(v: FormDataEntryValue | null, label: string): string {
+  const s = String(v ?? "").trim();
+  if (!s) throw new Error(`${label} is required.`);
+  return s.slice(0, 200);
+}
+
+/** Integrity: permission is checked on the server, not just hidden in the UI. */
+async function requireEditor(launchId: string) {
+  const user = await getCurrentUser();
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error("Launch not found.");
+  if (!canEditSpec(user, launch)) throw new Error("Only a Launch Owner can edit an unlocked Launch Record.");
+  return user;
+}
+
+function done(launchId: string) {
+  revalidatePath(`/launches/${launchId}`);
+  revalidatePath("/");
+}
+
+export async function setViewAs(userId: string) {
+  if (!getUser(userId)) return;
+  (await cookies()).set(VIEW_AS_COOKIE, userId, { path: "/", sameSite: "lax", httpOnly: true });
+  revalidatePath("/", "layout");
+}
+
+export async function createLaunchAction(formData: FormData) {
+  const user = await getCurrentUser();
+  if (!canCreateLaunch(user)) throw new Error("Only a Launch Owner can create a launch.");
+  const category = String(formData.get("category")) as Category;
+  if (!CATEGORIES.includes(category)) throw new Error("Pick a category.");
+  const launch = createLaunch(user, {
+    name: text(formData.get("name"), "Name"),
+    category,
+    description: String(formData.get("description") ?? "").trim().slice(0, 500),
+    proposedPriceEgp: num(formData.get("price"), "Price", { min: 1 }),
+  });
+  revalidatePath("/");
+  redirect(`/launches/${launch.id}`);
+}
+
+export async function updateBasics(launchId: string, formData: FormData) {
+  const user = await requireEditor(launchId);
+  const price = num(formData.get("price"), "Price", { min: 1 });
+  const capex = num(formData.get("capex"), "Capex");
+  const description = String(formData.get("description") ?? "").trim().slice(0, 500);
+  mutateLaunch(launchId, user, "Updated product basics", (l) => {
+    const changes: string[] = [];
+    if (l.spec.proposedPriceEgp !== price) changes.push(`Price ${egp(l.spec.proposedPriceEgp)} → ${egp(price)}`);
+    if (l.spec.capexEgp !== capex) changes.push(`Capex ${egp(l.spec.capexEgp)} → ${egp(capex)}`);
+    if (l.spec.description !== description) changes.push("Description edited");
+    l.spec.proposedPriceEgp = price;
+    l.spec.capexEgp = capex;
+    l.spec.description = description;
+    return changes.join("; ") || "No change";
+  });
+  done(launchId);
+}
+
+export async function toggleIngredient(launchId: string, index: number, field: "isNew" | "supplierIsNew") {
+  const user = await requireEditor(launchId);
+  mutateLaunch(launchId, user, field === "isNew" ? "Changed ingredient status" : "Changed supplier status", (l) => {
+    const ing = l.spec.ingredients[index];
+    if (!ing) throw new Error("Ingredient not found.");
+    ing[field] = !ing[field];
+    const what = field === "isNew" ? ing.name : `Supplier for ${ing.name}`;
+    return `${what}: ${ing[field] ? "new" : "existing"}`;
+  });
+  done(launchId);
+}
+
+export async function addIngredient(launchId: string, formData: FormData) {
+  const user = await requireEditor(launchId);
+  const ing = {
+    name: text(formData.get("name"), "Ingredient name"),
+    supplier: String(formData.get("supplier") ?? "").trim().slice(0, 100) || "Existing",
+    qty: num(formData.get("qty"), "Quantity"),
+    unit: String(formData.get("unit") ?? "").trim().slice(0, 20) || "unit",
+    unitCostEgp: num(formData.get("unitCost"), "Cost per unit"),
+    isNew: formData.get("isNew") === "on",
+    supplierIsNew: formData.get("supplierIsNew") === "on",
+  };
+  mutateLaunch(launchId, user, "Added ingredient", (l) => {
+    l.spec.ingredients.push(ing);
+    return `${ing.name} (${ing.isNew ? "new" : "existing"})`;
+  });
+  done(launchId);
+}
+
+export async function removeIngredient(launchId: string, index: number) {
+  const user = await requireEditor(launchId);
+  mutateLaunch(launchId, user, "Removed ingredient", (l) => {
+    const [removed] = l.spec.ingredients.splice(index, 1);
+    if (!removed) throw new Error("Ingredient not found.");
+    return removed.name;
+  });
+  done(launchId);
+}
+
+export async function toggleEquipment(launchId: string, index: number) {
+  const user = await requireEditor(launchId);
+  mutateLaunch(launchId, user, "Changed equipment status", (l) => {
+    const eq = l.spec.equipment[index];
+    if (!eq) throw new Error("Equipment not found.");
+    eq.isNew = !eq.isNew;
+    return `${eq.name}: ${eq.isNew ? "new" : "existing"}`;
+  });
+  done(launchId);
+}
+
+export async function addEquipment(launchId: string, formData: FormData) {
+  const user = await requireEditor(launchId);
+  const eq = { name: text(formData.get("name"), "Equipment name"), isNew: formData.get("isNew") === "on" };
+  mutateLaunch(launchId, user, "Added equipment", (l) => {
+    l.spec.equipment.push(eq);
+    return `${eq.name} (${eq.isNew ? "new" : "existing"})`;
+  });
+  done(launchId);
+}
+
+export async function removeEquipment(launchId: string, index: number) {
+  const user = await requireEditor(launchId);
+  mutateLaunch(launchId, user, "Removed equipment", (l) => {
+    const [removed] = l.spec.equipment.splice(index, 1);
+    if (!removed) throw new Error("Equipment not found.");
+    return removed.name;
+  });
+  done(launchId);
+}
+
+export async function toggleScopeFlag(launchId: string, flag: "newCategory" | "newPartner") {
+  const user = await requireEditor(launchId);
+  mutateLaunch(launchId, user, "Changed scope", (l) => {
+    l.spec[flag] = !l.spec[flag];
+    const label = flag === "newCategory" ? "New category" : "New partner";
+    return `${label}: ${l.spec[flag] ? "yes" : "no"}`;
+  });
+  done(launchId);
+}
+
+export async function resetDemoData() {
+  const user = await getCurrentUser();
+  resetToSample(user);
+  revalidatePath("/", "layout");
+}
