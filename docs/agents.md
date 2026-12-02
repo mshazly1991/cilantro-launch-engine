@@ -99,13 +99,25 @@ Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the 
 - **Input:** the approved IT/ERP pack and the rollout plan.
 - **Output:** ERP, app and Talabat configuration, prepared as a change list. It applies the change only after a named person approves it, and logs both. Simulated until there is system access.
 - **Never:** applies a change without that approval, or turns an item on outside the approved stores and dates.
+- **As built (`lib/agents/setup.ts`, `lib/rules/setup.ts`):** IT or the Launch Owner asks for the next list; only IT approves or rejects (with a reason). Pilot list (Prepare, once the IT pack is approved for this version): create the ERP item, then POS and the Cilantro app in the test stores only. It never reaches a control store and leaves Talabat for Scale. Applying it marks the product set up for Gate 2; this replaces IT's old manual "Publish". Rollout: one list per area, areas 1 → 5, on POS, the app and Talabat. Area k's list can't be approved before on-menu day (k−1)×7. Every apply re-checks that no change reaches a store outside the approved list. Prepared, approved and applied are each logged (`agent:setup` and the IT person), and stores are told. Simulated: there is no live system access yet.
 
 ### Guardian agent (Rollout and Sustain) – Level 3, act and report · milestone 8
 - **Input:** complaints, stock levels and store audit results (sample data now; photo and complaint feeds later).
 - **Output:** flags against the measurable standards: complaint spikes, stock-outs, audit misses, with the store and the evidence.
 - **Never:** signs off food safety or pulls a product. Quality and Ops decide.
+- **As built (`lib/agents/guardian.ts`, `lib/rules/guardian.ts`):** runs with the timers once per on-menu day, over the stores where the product is on (pilot stores plus the areas Setup has applied). It checks three things:
+  - Complaints over the last 30 days at 1.5× the Quality baseline or more (whole complaints, so the rate matches the count).
+  - Under 2 days of stock cover.
+  - A weekly store audit with a measured standard outside its tolerance from the locked record.
+  
+  Each flag shows the store, the evidence, the standard and the source ("… – sample data"). It is logged as `agent:guardian` and sent to the owning team. There is only one open flag per store and kind. Quality closes complaint and audit flags, or Ops Excellence; Supply Chain closes stock flags. Closing needs a note of what was done, and it's logged. The Launch Owner and the CEO can't close flags.
 
 ### Station copilot (Rollout) – Level 1 · milestone 8
 - **Input:** the approved Training pack only.
 - **Output:** answers crew questions at the station, quoting the pack. If the pack doesn't cover it, it says so and points to the trainer.
 - **Never:** invents a step, a standard or a food-safety answer.
+- **As built (`lib/agents/copilot.ts`, `/station`):** a phone-first page per product in stores (pilot, rollout, sustain) with an approved Training pack for the current version. It's open to everyone except the Admin. Rule-based retrieval matches the crew's words to pack lines and quotes them with their section; "how do I make it" returns the build steps in order.
+  - **Not covered:** if nothing matches, it says the pack doesn't cover it and to ask the trainer.
+  - **Food-safety questions:** questions about allergens, nuts, dropped food and the like are answered only if a pack line says it in so many words. Otherwise it says stop and ask before serving.
+  - **With Claude:** with an API key, Claude may word the answer, but only lines it quotes word for word from the pack are kept. With none, or a food-safety answer not in the pack, the rule-based answer is used.
+  - **Logged:** every question is logged as `agent:copilot`.

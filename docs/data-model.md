@@ -45,6 +45,11 @@ Launch also gets the milestone 7 agent drafts, each prepared by an agent and app
 
 Audit events can carry an **ideaId** for Idea Inbox steps.
 
+Launch also gets the milestone 8 rollout agents' records:
+- **setup:** `SetupChangeList[]`, each `{ id, phase: 'pilot' | 'area', area?, week?, effectiveDate, changes: { system: 'ERP' | 'POS' | 'Cilantro app' | 'Talabat', action, storeIds }[], approvedStoreIds, preparedBy: 'agent:setup', requestedBy, recordVersion, preparedAt, status: 'prepared' | 'applied' | 'rejected', approvedBy?, approvedAt?, appliedAt?, rejectedBy?, rejectedReason? }`. IT approves; then the agent applies it. Applying the pilot list sets **published** (POS and app). Scale starts an empty list; a launch on the menu with no list at all was rolled out before the Setup agent and follows the one-area-a-week plan. Iterate clears it.
+- **guardianFlags:** `GuardianFlag[]`, each `{ id, kind: 'complaints' | 'stock' | 'audit', storeId, day, evidence, standard, source, ownerRole, raisedAt, status: 'open' | 'resolved', resolvedBy?, resolvedAt?, note? }`. At most one open flag per store and kind.
+- **guardianCheckedDay:** the last on-menu day the Guardian checked, so it runs once a day.
+
 **Migration note (milestone 7):** each sample launch (L-001 to L-007) gets a seed idea with `status: 'picked'`, `kind: 'submitted'`, a `pick` (owner = the launch's owner, reason "Sample data: picked before the Idea Inbox existed") and `launchId` set; the launch gets that `ideaId`. A saved `data/db.json` from before milestone 7 is upgraded on load the same way, and the upgrade is logged once. A sample launch that hadn't reached its bet decision (Fresh-baked Cookies) now starts in Design, since the pick is its bet decision. The sample file also seeds four open ideas for the inbox demo.
 
 ## Spec (embedded in Launch)

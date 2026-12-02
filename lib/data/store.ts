@@ -39,7 +39,7 @@ import { budgetInput, quarterOf, spendAtLock } from "@/lib/rules/budget";
 import { cairoDate } from "@/lib/rules/dates";
 import { egp } from "@/lib/format";
 import { canOverrideCapacity, capacitySignature, DEFAULT_MAX_PREP_SECONDS, runCapacityCheck } from "@/lib/rules/capacity";
-import { canCompleteCloseOut, canConfirmEarlyStop, canPublish, closeOutTasks, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
+import { canCompleteCloseOut, canConfirmEarlyStop, closeOutTasks } from "@/lib/rules/closeout";
 import { canManageUsers } from "@/lib/rules/permissions";
 import { computeTier } from "@/lib/rules/tier";
 import { failingReasons, overrideStillApplies, runFinanceCheck } from "@/lib/agents/finance";
@@ -67,6 +67,7 @@ import {
   assessOnMenu,
   canAdvanceLiveClock,
   daysLive,
+  ON_MENU,
   menuSlots,
   nextCheckpoint,
   type MenuAssessment,
@@ -93,6 +94,13 @@ import { draftForecast } from "@/lib/agents/forecaster";
 import { draftStudio } from "@/lib/agents/studio";
 import { answer, findLaunch as findLaunchForQuestion, type AssistantAnswer } from "@/lib/agents/assistant";
 import { approvedMarcomPack, canDecideStudio, canRequestStudio } from "@/lib/rules/studio";
+import { canApproveSetup, canRequestSetup, liveStoreIds, nextSetupStep, SETUP_SOURCE } from "@/lib/rules/setup";
+import { prepareChangeList } from "@/lib/agents/setup";
+import { scanDay } from "@/lib/agents/guardian";
+import { canResolveFlag, FLAG_LABEL, flagDeciders, openFlags } from "@/lib/rules/guardian";
+import type { GuardianFlag, SetupChangeList } from "@/lib/types";
+import { answerFromPack, type CopilotAnswer } from "@/lib/agents/copilot";
+import { approvedTrainingPack, canAskCopilot } from "@/lib/rules/copilot";
 
 interface Db {
   ideas?: Idea[];
@@ -785,6 +793,7 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
     if (st.proposal === "scale") {
       launch.stage = "rollout";
       launch.rolloutStartedAt = nowIso();
+      launch.setup = launch.setup ?? []; // the Setup agent turns it on one area a week, after IT approves each list
       notifyStores(d, launch, d.stores.map((s) => s.id), `${launch.name} is rolling out, one area a week. Training and materials are released.`);
     } else if (st.proposal === "stop") {
       stopLaunch(d, launch, "stopped");
@@ -800,6 +809,7 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
       launch.memo = undefined;
       launch.pilotClockOffsetDays = undefined;
       launch.published = undefined;
+      launch.setup = undefined; // the new version is set up again from its new IT pack
       launch.pilotReminders = undefined;
       launch.urgent = undefined;
       // The recipe will change, so the new version is tasted and tested again.
@@ -894,25 +904,92 @@ export function completeCloseOut(launchId: string, user: User, key: CloseOutTask
   save(d);
 }
 
-/** IT confirms the product is set up on its channels for the pilot stores (the Setup agent does this in milestone 8). */
-export function publishProduct(launchId: string, user: User) {
+/** IT or the Launch Owner asks the Setup agent for the next change list (pilot set-up, or the next rollout area). */
+export function prepareSetup(launchId: string, user: User): SetupChangeList {
   const d = db();
-  const launch = d.launches.find((l) => l.id === launchId);
-  if (!launch) throw new Error(`Launch ${launchId} not found`);
-  const allowed = canPublish(user, launch);
+  const launch = findLaunch(d, launchId);
+  const step = nextSetupStep(launch, d.stores, todayIso());
+  const allowed = canRequestSetup(user, launch, step);
   if (!allowed.ok) throw new Error(allowed.why);
-  launch.published = { userId: user.id, at: nowIso(), channels: PUBLISH_CHANNELS };
+  const list: SetupChangeList = {
+    ...prepareChangeList(launch, step!, d.stores),
+    id: newId("su"),
+    requestedBy: user.id,
+    preparedAt: nowIso(),
+    status: "prepared",
+  };
+  launch.setup = [...(launch.setup ?? []), list];
+  const what = list.phase === "pilot" ? "pilot stores" : `area ${list.area} (week ${list.week})`;
+  d.audit.push(
+    event({
+      actor: "agent:setup",
+      action: `Change list prepared: ${what}`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Asked by ${user.name}. ${list.changes.map((c) => `${c.system}: ${c.action}`).join(" · ")}. From ${list.effectiveDate}. Waiting for IT's approval. ${SETUP_SOURCE}.`,
+    }),
+  );
+  save(d);
+  return list;
+}
+
+/** A named IT person approves; the Setup agent then applies it (simulated). Both are logged. */
+export function approveSetup(launchId: string, user: User, listId: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const list = (launch.setup ?? []).find((s) => s.id === listId);
+  if (!list) throw new Error("Change list not found.");
+  const today = todayIso();
+  const allowed = canApproveSetup(user, launch, list, today);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const at = nowIso();
+  list.status = "applied";
+  list.approvedBy = user.id;
+  list.approvedAt = at;
+  list.appliedAt = at;
+  const what = list.phase === "pilot" ? "pilot stores" : `area ${list.area} (week ${list.week})`;
+  const base = { launchId, recordVersion: launch.version };
+  d.audit.push(event({ actor: `user:${user.id}`, action: `Approved Setup change list: ${what}`, details: `${list.changes.length} changes, from ${list.effectiveDate}`, ...base }));
+  d.audit.push(
+    event({
+      actor: "agent:setup",
+      action: `Applied change list: ${what}`,
+      details: `${[...new Set(list.changes.map((c) => c.system))].join(", ")} in ${list.approvedStoreIds.length} stores (${list.approvedStoreIds.join(", ")}). Approved by ${user.name}. ${SETUP_SOURCE}.`,
+      ...base,
+    }),
+  );
+  if (list.phase === "pilot") {
+    launch.published = { userId: user.id, at, channels: [...new Set(list.changes.filter((c) => c.system !== "ERP").map((c) => c.system))] };
+    const g2 = launch.gates.G2;
+    if (g2 && g2.status === "in_review") settleGate(d, launch, "G2");
+  } else {
+    notifyStores(d, launch, list.approvedStoreIds, `${launch.name} is on your menu from ${list.effectiveDate} (POS, Cilantro app, Talabat).`);
+  }
+  save(d);
+}
+
+/** IT sends a change list back, with a reason. The agent prepares a new one when asked. */
+export function rejectSetup(launchId: string, user: User, listId: string, reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const list = (launch.setup ?? []).find((s) => s.id === listId);
+  if (!list) throw new Error("Change list not found.");
+  if (user.role !== "it_erp") throw new Error("Only IT approves or rejects a Setup change list.");
+  if (list.status !== "prepared") throw new Error("This change list isn't waiting for approval.");
+  if (!reason.trim()) throw new Error("Give a reason.");
+  list.status = "rejected";
+  list.rejectedBy = user.id;
+  list.rejectedReason = reason.trim();
   d.audit.push(
     event({
       actor: `user:${user.id}`,
-      action: "Published the product",
+      action: `Rejected Setup change list${list.phase === "pilot" ? ": pilot stores" : `: area ${list.area}`}`,
       launchId,
       recordVersion: launch.version,
-      details: `${PUBLISH_CHANNELS.join(", ")}, for the pilot stores ${launch.pilotDesign?.testStoreIds.join(", ") ?? ""}`,
+      details: "Nothing was applied.",
+      reason: reason.trim(),
     }),
   );
-  const g2 = launch.gates?.G2;
-  if (g2 && g2.status === "in_review") settleGate(d, launch as Launch & { gates: NonNullable<Launch["gates"]> }, "G2");
   save(d);
 }
 
@@ -1185,12 +1262,95 @@ export function runTimers(now = nowIso()) {
       changed = true;
     }
   }
+  for (const launch of d.launches) if (runGuardian(d, launch, now)) changed = true;
   if (raisePortfolioPrompts(d)) changed = true;
   // Scout keeps its cards current (monthly trends, menu slots, new launches); only a changed ranking is logged.
   const cards = JSON.stringify((d.ideas ?? []).map((i) => i.scoutCard));
   scoutIdeas(d);
   if (JSON.stringify((d.ideas ?? []).map((i) => i.scoutCard)) !== cards) changed = true;
   if (changed) save(d);
+}
+
+// ---------- Guardian agent (milestone 8) ----------
+
+/** Once per on-menu day: check the stores where the product is on and flag what breaks a standard. Logged as agent:guardian. */
+function runGuardian(d: Db, launch: Launch, now: string): boolean {
+  if (!ON_MENU.includes(launch.stage)) return false;
+  const today = todayIso();
+  const day = daysLive(launch, today);
+  if (launch.guardianCheckedDay === day) return false;
+  launch.guardianCheckedDay = day;
+  const live = liveStoreIds(launch, d.stores, today);
+  const baseline = ruleValue(d.limits.quarter, "complaintsBaselinePer1000");
+  const open = new Set(openFlags(launch).map((f) => `${f.kind}:${f.storeId}`));
+  for (const draft of scanDay(launch, d.stores, live, day, baseline)) {
+    if (open.has(`${draft.kind}:${draft.storeId}`)) continue; // one open flag per store and kind
+    const flag: GuardianFlag = { ...draft, id: newId("gf"), raisedAt: now, status: "open" };
+    launch.guardianFlags = [...(launch.guardianFlags ?? []), flag];
+    open.add(`${flag.kind}:${flag.storeId}`);
+    d.audit.push(
+      event({
+        actor: "agent:guardian",
+        action: `Flag: ${FLAG_LABEL[flag.kind].toLowerCase()} at ${d.stores.find((s) => s.id === flag.storeId)?.name ?? flag.storeId}`,
+        launchId: launch.id,
+        recordVersion: launch.version,
+        details: `${flag.evidence}. Standard: ${flag.standard}. Source: ${flag.source}. Sent to: ${namesFor(d, flagDeciders(flag)).join(", ")}. The agent does not pull the product.`,
+      }),
+    );
+  }
+  return true;
+}
+
+export function resolveGuardianFlag(launchId: string, user: User, flagId: string, note: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canResolveFlag(user, launch, flagId);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (note.trim().length < 10) throw new Error("Say what was done, in at least 10 characters.");
+  const flag = launch.guardianFlags!.find((f) => f.id === flagId)!;
+  flag.status = "resolved";
+  flag.resolvedBy = user.id;
+  flag.resolvedAt = nowIso();
+  flag.note = note.trim();
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Closed Guardian flag: ${FLAG_LABEL[flag.kind].toLowerCase()} at ${d.stores.find((s) => s.id === flag.storeId)?.name ?? flag.storeId}`,
+      launchId,
+      recordVersion: launch.version,
+      details: flag.evidence,
+      reason: flag.note,
+    }),
+  );
+  save(d);
+}
+
+// ---------- Station copilot (milestone 8) ----------
+
+/** Crew question at the station, answered from the approved Training pack only. Logged as agent:copilot. */
+export async function askCopilot(launchId: string, user: User, question: string): Promise<CopilotAnswer & { packDraft: number }> {
+  const q = question.trim().slice(0, 300);
+  if (q.length < 3) throw new Error("Type a question.");
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canAskCopilot(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const pack = approvedTrainingPack(launch)!;
+  const result = await answerFromPack(q, pack.content, launch.name);
+  const d = db();
+  d.audit.push(
+    event({
+      actor: "agent:copilot",
+      action: result.kind === "quoted" ? "Station copilot answered from the Training pack" : "Station copilot: not in the Training pack",
+      launchId,
+      recordVersion: launch.version,
+      details: `Asked by ${user.name}: "${q}". ${
+        result.kind === "quoted" ? `Quoted ${result.quotes.length} line${result.quotes.length === 1 ? "" : "s"} from Training pack draft ${pack.draftNumber}.` : "Pointed to the trainer."
+      } ${result.source === "ai" ? `Worded by Claude (${result.model}).` : `Rule-based${result.fallbackReason ? ` (${result.fallbackReason})` : ""}.`}`,
+    }),
+  );
+  save(d);
+  return { ...result, packDraft: pack.draftNumber };
 }
 
 // ---------- taste and customer tests, urgency, control stores ----------

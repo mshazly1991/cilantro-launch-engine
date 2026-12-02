@@ -1,5 +1,29 @@
 # Changelog
 
+## Milestone 9: Share (2026-12-02)
+
+- README rewritten: status, run steps, optional Claude key, checks, a 12-step demo walkthrough by role, and how to host a shared demo. It also explains why a serverless host can't keep changes until the Supabase data layer lands.
+- Hosting decision: the shared demo runs on an office machine on the Cilantro network until the Supabase data layer lands. The README has the steps and a new `npm run start:office` script, which serves the production build on port 3000 for the network. Tested on this machine through its network address. Other machines also need the firewall step, which wasn't tested from a second device.
+
+## Milestone 8: Rollout agents (2026-12-02)
+
+- **Setup agent (Level 2, act after approval):** prepares ERP, POS, app and Talabat changes as a change list. A named IT person approves it, then the agent applies it (simulated), and both steps are logged.
+  - **Pilot:** POS and the app in the test stores only. Never a control store, and no Talabat before Scale. This replaces IT's manual "Publish" before Gate 2.
+  - **Rollout:** one area a week. An area's list can't be approved before its week starts.
+  - **Every apply:** refuses any store outside the approved list.
+  - **Iterate:** clears the lists.
+- **Guardian agent (Level 3, act and report):** once per on-menu day it checks the stores selling the product for complaint spikes, stock-out risk and audit misses against the standards. Each flag shows the store, evidence, standard and source, and is sent to the owning team. Only Quality, Ops Excellence or Supply Chain (by kind) close a flag, with a note. It never pulls a product.
+- **Station copilot (Level 1):** new "Station" page, built for phones. Crew ask questions and get quoted lines from the approved Training pack. If the pack doesn't cover something, especially a food-safety question, it says so and sends them to the trainer. Every question is logged.
+- **Sample data:** launches already on the menu before this milestone have no Setup lists and follow the one-area-a-week plan; the Guardian watches all their stores.
+- 159 tests passing (15 new). Type check and build clean.
+- **Checked in the browser:**
+  - IT approves the pilot list, and Gate 2's set-up check passes.
+  - IT approves area 1 after Scale; area 2 is refused before week 2.
+  - Guardian flags show, and Quality closes one.
+  - The copilot quotes build steps and shelf life, and declines "Does it have nuts?" and a temperature question the pack doesn't cover.
+  - No sideways scroll at phone width.
+  - The demo data was staged for the walk and restored afterwards.
+
 ## Milestone 7: Idea Inbox, early-stage agents and the assistant (2026-12-02)
 
 - **Idea Inbox (`/ideas`):** anyone except the Admin submits an idea with its source, evidence, a rough price and what it might need. "New launch" is now "Submit an idea", and the old form redirects there. The inbox shows the quarter's budget left, free menu slots and the council month.

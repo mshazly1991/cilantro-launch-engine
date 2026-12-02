@@ -330,6 +330,51 @@ export interface StudioBrief {
   note?: string;
 }
 
+export type SetupSystem = "ERP" | "POS" | "Cilantro app" | "Talabat";
+
+/** Setup agent's change list (Level 2: act after approval). Simulated until there is system access. */
+export interface SetupChangeList {
+  id: string;
+  /** "pilot": the test stores before Go-live. "area": one rollout area, one week. */
+  phase: "pilot" | "area";
+  area?: number;
+  week?: number;
+  /** The first day the change may take effect (YYYY-MM-DD). */
+  effectiveDate: string;
+  changes: { system: SetupSystem; action: string; storeIds: string[] }[];
+  /** Stores the plan approves for this list. Applying anything outside them is refused. */
+  approvedStoreIds: string[];
+  preparedBy: "agent:setup";
+  requestedBy: string;
+  recordVersion: number;
+  preparedAt: string;
+  status: "prepared" | "applied" | "rejected";
+  approvedBy?: string;
+  approvedAt?: string;
+  appliedAt?: string;
+  rejectedBy?: string;
+  rejectedReason?: string;
+}
+
+/** Guardian agent's flag (Level 3: act and report). Quality or Ops decides what to do; the agent never pulls a product. */
+export interface GuardianFlag {
+  id: string;
+  kind: "complaints" | "stock" | "audit";
+  storeId: string;
+  /** On-menu day the data is from. */
+  day: number;
+  evidence: string;
+  standard: string;
+  source: string;
+  /** The team that deals with it. */
+  ownerRole: Role;
+  raisedAt: string;
+  status: "open" | "resolved";
+  resolvedBy?: string;
+  resolvedAt?: string;
+  note?: string;
+}
+
 /** The monthly Launch Council's pick. It is the launch's bet decision (Gate 0). */
 export interface IdeaPick {
   ownerId: string;
@@ -411,6 +456,11 @@ export interface Launch {
   forecastDraft?: ForecastDraft;
   /** Studio agent's image and video brief, after the Marcom pack is approved. */
   studioBrief?: StudioBrief;
+  /** Milestone 8: Setup agent change lists (pilot set-up, then one per rollout area). */
+  setup?: SetupChangeList[];
+  /** Milestone 8: Guardian agent flags, and the last on-menu day it checked. */
+  guardianFlags?: GuardianFlag[];
+  guardianCheckedDay?: number;
   /** Launch budget spent, recorded each time Gate 1 passes (capex once; pilot stock per pilot). */
   budgetSpend?: { at: string; capexEgp: number; pilotStockEgp: number }[];
   version: number;

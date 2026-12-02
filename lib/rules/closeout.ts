@@ -1,25 +1,12 @@
 /**
- * Go-live and wind-down steps that belong to one team each:
- * IT publishes the product before Go-live; Ops Excellence confirms an early stop when the stop rule is hit;
+ * Wind-down steps that belong to one team each (set-up before Go-live is the Setup agent: lib/rules/setup.ts):
+ * Ops Excellence confirms an early stop when the stop rule is hit;
  * after Stop or Kill, IT deactivates it (1 day) and Supply Chain clears the stock (3 days).
  */
 import type { CloseOutTask, Launch, User } from "@/lib/types";
 import type { Readout } from "@/lib/rules/pilot";
 
-export const PUBLISH_CHANNELS = ["POS", "Cilantro app", "Talabat"];
-
 type Allowed = { ok: boolean; why?: string };
-
-export function canPublish(user: User, launch: Launch): Allowed {
-  if (user.role !== "it_erp") return { ok: false, why: "Only IT publishes the product." };
-  if (launch.stage !== "prepare") return { ok: false, why: "Products are published in the Prepare stage." };
-  if (launch.published) return { ok: false, why: "Already published." };
-  const it = launch.packs?.it_erp;
-  if (!it || it.status !== "approved" || it.recordVersion !== launch.version) {
-    return { ok: false, why: "Approve the IT and ERP pack first." };
-  }
-  return { ok: true };
-}
 
 /** W19: the agent flags the stop rule; Ops Excellence confirms the early stop. */
 export function canConfirmEarlyStop(user: User, launch: Launch, readout: Readout): Allowed {

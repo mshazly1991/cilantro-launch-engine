@@ -1,5 +1,4 @@
-import { decidePackAction, editPackAction, generatePacksAction, publishAction, redraftPackAction } from "@/app/actions";
-import { canPublish, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
+import { decidePackAction, editPackAction, generatePacksAction, redraftPackAction } from "@/app/actions";
 import { aiConnected, briefModel } from "@/lib/agents/brief";
 import { getUser } from "@/lib/data/store";
 import { dateTime } from "@/lib/format";
@@ -159,7 +158,6 @@ export function TeamPacksCard({ launch, user }: { launch: Launch; user: User }) 
   const states = PACK_TEAMS.map((t) => packState(launch, t));
   const approved = states.filter((s) => s === "approved").length;
   const gen = canGeneratePacks(user, launch);
-  const publish = canPublish(user, launch);
   const connected = aiConnected();
 
   return (
@@ -199,21 +197,16 @@ export function TeamPacksCard({ launch, user }: { launch: Launch; user: User }) 
         ))}
       </div>
 
-      {/* W14: IT publishes the product on its channels for the pilot stores. The Setup agent takes this over in milestone 8. */}
+      {/* W14: set-up on POS and the app is the Setup agent's change list (SetupCard), approved by IT. */}
       <div className="mt-4 rounded-xl bg-cream px-4 py-3 text-sm">
         {launch.published ? (
           <p>
-            <b>Published</b> on {launch.published.channels.join(", ")} by {getUser(launch.published.userId)?.name ?? "IT"} ·{" "}
+            <b>Set up</b> on {launch.published.channels.join(", ")} for the pilot stores · approved by {getUser(launch.published.userId)?.name ?? "IT"} ·{" "}
             {dateTime(launch.published.at)}
           </p>
-        ) : publish.ok ? (
-          <form action={publishAction.bind(null, launch.id)} className="flex flex-wrap items-center gap-3">
-            <button className={buttonClass}>Publish on {PUBLISH_CHANNELS.join(", ")}</button>
-            <span className="text-xs text-muted">For the pilot stores only. Logged.</span>
-          </form>
         ) : (
           <p className="text-muted">
-            <b className="text-coffee">Not published yet.</b> IT publishes it on {PUBLISH_CHANNELS.join(", ")} after approving the IT pack.
+            <b className="text-coffee">Not set up yet.</b> Once the IT pack is approved, the Setup agent prepares the change list and IT approves it.
           </p>
         )}
       </div>

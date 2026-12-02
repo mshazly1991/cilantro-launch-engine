@@ -42,6 +42,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/ideas" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Idea Inbox
               </Link>
+              <Link href="/station" className="whitespace-nowrap text-sm font-semibold hover:underline">
+                Station
+              </Link>
               <Link href="/rules" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Rules
               </Link>
