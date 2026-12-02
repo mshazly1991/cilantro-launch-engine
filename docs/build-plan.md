@@ -11,7 +11,11 @@ One Claude Code session per milestone. Start each with: *"Read CLAUDE.md and doc
 | 4 | **Brief agent** – five team packs from the record (Claude API or template fallback), each approved by its team; G2 readiness board | All packs green → G2 can pass; overlapping-pilot warning works |
 | 5 | **Pilot readout + Scale memo** – simulated 14 days for test/control, daily chart, thresholds, memo with case against, G3 decision | Council decides Scale/Iterate/Stop; Stop moves launch to "stopped" |
 | 6 | **Day-90 keep/fix/kill** – portfolio flags, one-in-one-out warning | A weak sustained product shows a KILL proposal |
-| 7 | **Share** – publish demo (claude.ai artifact or Vercel), README with run steps | Link works for the course |
+| 7 | **Early-stage agents** – Scout (Find), Formulator and Forecaster (Design), Studio (Prepare); see `docs/agents.md` | A new idea is ranked by Scout; Formulator drafts spec, BOM, cost and 3 price options that the Launch Owner edits; Forecaster fills units per store per day with its method shown; Studio adds image and video briefs. Every number shows its source; all output tagged "AI draft"; nothing approved by an agent |
+| 8 | **Rollout agents** – Setup (Prepare and Rollout, Level 2), Guardian (Rollout and Sustain), Station copilot (Rollout); see `docs/agents.md` | Setup prepares ERP/app/Talabat config and "applies" it (simulated) only after a named person approves, logged; Guardian flags complaints, stock-outs and audit misses against the standards; the copilot answers crew questions only from the approved Training pack and says when it doesn't know |
+| 9 | **Share** – publish demo (claude.ai artifact or Vercel), README with run steps | Link works for the course |
+
+Milestones 7 and 8 run on sample data, show the source of every number, and are built so each agent can switch to the real system later (Zaki, Odoo, Talabat, photo and complaint feeds) without UI changes.
 
 ## Course-demo cut (if time is short)
 

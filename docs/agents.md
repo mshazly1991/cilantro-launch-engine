@@ -37,6 +37,41 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 ### Portfolio agent (rule-based, MVP-light) – Level 1
 - At Day 30 / Day 90: scores product vs targets; flags KEEP / FIX / KILL proposal; applies one-in-one-out warning.
 
-## Later agents
+## Next agents (milestones 7 and 8)
 
-Scout (opportunity ranking), Formulator (spec/BOM drafting), Forecaster, Studio (images, videos), Setup (ERP/app config, Level 2), Guardian (photo checks, complaints, stock-outs), Station copilot.
+Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the audit log as `agent:<name>`, output tagged "AI draft", every number shows its source, and no agent approves its own work or decides go-live, scale or kill. Each runs on sample data now and has a data adapter so it can switch to the real system later without UI changes.
+
+### Scout agent (Find stage) – Level 1 · milestone 7
+- **Input:** ideas entered by people; sample sales trends by category ("Sales – sample data", later Zaki certified metrics).
+- **Output:** a ranked opportunity list with the reasons and numbers behind each rank.
+- **Never:** picks the bets. The Launch Council does, monthly.
+
+### Formulator agent (Design stage) – Level 1 · milestone 7
+- **Input:** the idea, existing ingredients and equipment, category limits.
+- **Output:** draft spec, BOM, cost per unit and 3 price options with the margin of each. The Launch Owner edits and saves; the tiering and Finance agents then check the record as usual.
+- **Never:** sets the final price.
+
+### Forecaster agent (Design stage) – Level 1 · milestone 7
+- **Input:** sales of comparable products (sample data, later Zaki).
+- **Output:** units per store per day, with the method shown: which comparables, which adjustments, and a range.
+- **Never:** changes a forecast after Spec lock.
+
+### Studio agent (Prepare stage) – Level 1 · milestone 7
+- **Input:** the locked record and the approved Marcom pack.
+- **Output:** image and video briefs (shot list, framing, copy overlay). Making the images needs an image tool later.
+- **Never:** publishes anything customer-facing; Marcom approves.
+
+### Setup agent (Prepare and Rollout) – Level 2, act after approval · milestone 8
+- **Input:** the approved IT/ERP pack and the rollout plan.
+- **Output:** ERP, app and Talabat configuration, prepared as a change list. It applies the change only after a named person approves it, and logs both. Simulated until there is system access.
+- **Never:** applies a change without that approval, or turns an item on outside the approved stores and dates.
+
+### Guardian agent (Rollout and Sustain) – Level 3, act and report · milestone 8
+- **Input:** complaints, stock levels and store audit results (sample data now; photo and complaint feeds later).
+- **Output:** flags against the measurable standards: complaint spikes, stock-outs, audit misses, with the store and the evidence.
+- **Never:** signs off food safety or pulls a product. Quality and Ops decide.
+
+### Station copilot (Rollout) – Level 1 · milestone 8
+- **Input:** the approved Training pack only.
+- **Output:** answers crew questions at the station, quoting the pack. If the pack doesn't cover it, it says so and points to the trainer.
+- **Never:** invents a step, a standard or a food-safety answer.

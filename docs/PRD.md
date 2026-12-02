@@ -43,7 +43,9 @@ Targets: ~73 days → ~35 days to all stores for new products; ~7 days to pilot 
 
 ## Out of scope (later)
 
-Real login/SSO, Supabase, Zaki/Odoo/Talabat integrations, opportunity Scout agent, photo-check Guardian agent, station copilot, deployment hardening.
+Real login/SSO, Supabase, Zaki/Odoo/Talabat integrations, real photo and complaint feeds, deployment hardening.
+
+The seven next agents (Scout, Formulator, Forecaster, Studio, Setup, Guardian, Station copilot) are planned as milestones 7 and 8, on sample data first. See `docs/build-plan.md` and `docs/agents.md`.
 
 ## Success for the demo
 
