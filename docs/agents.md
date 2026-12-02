@@ -64,6 +64,13 @@ Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the 
 - **Output:** image and video briefs (shot list, framing, copy overlay). Making the images needs an image tool later.
 - **Never:** publishes anything customer-facing; Marcom approves.
 
+### Launch Engine assistant ("Ask the Launch Engine", every page) – Level 1, read and explain · milestone 7
+- **Input:** the Launch Records, gates and the audit log, limited to what the current "Viewing as" role can see.
+- **Output:** plain-language answers to questions such as: why is this launch blocked, what's waiting for me today, which pilots are running in an area, what changed this week, what does this gate still need. Every answer shows its sources (which records, gates or log entries). It can point to the right button, and can draft text such as a veto reason or a change note, which the person edits and submits themselves.
+- **Logged:** every question and answer goes in the audit log as `agent:assistant`.
+- **Runs:** on the server only, so the API key never reaches the browser. Without `ANTHROPIC_API_KEY` the panel shows "AI not connected" instead of guessing.
+- **Never:** approves, vetoes, overrides, edits a record or moves a gate, and never answers beyond the viewer's role.
+
 ### Setup agent (Prepare and Rollout) – Level 2, act after approval · milestone 8
 - **Input:** the approved IT/ERP pack and the rollout plan.
 - **Output:** ERP, app and Talabat configuration, prepared as a change list. It applies the change only after a named person approves it, and logs both. Simulated until there is system access.
