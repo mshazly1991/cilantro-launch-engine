@@ -212,8 +212,10 @@ describe("Gate 4: keep, fix or kill", () => {
     expect(() => store.proposeGate("L-005", user("u-shorouk"), "G4", "keep", "Still selling at forecast")).toThrow(/Review is due/);
   });
 
-  it("only the Experiment Lead or the CEO moves the on-menu clock, and it is logged", () => {
-    expect(() => store.advanceLiveClock("L-005", user("u-shorouk"), 30)).toThrow(/Experiment Lead/);
+  it("only the Experiment Lead moves the on-menu clock (never the CEO, who decides Gate 4), and it is logged", () => {
+    expect(() => store.advanceLiveClock("L-005", user("u-shorouk"), 30)).toThrow(/Only the Experiment Lead/);
+    expect(() => store.advanceLiveClock("L-005", user("u-ceo"), 30)).toThrow(/Only the Experiment Lead/);
+    expect(() => store.advancePilotClock("L-001", user("u-ceo"), 3)).toThrow(/Only the Experiment Lead/);
     const before = store.getMenuAssessment("L-005").daysLive;
     store.advanceLiveClock("L-005", user("u-exp"), 60);
     expect(store.getMenuAssessment("L-005").daysLive).toBe(before + 60);

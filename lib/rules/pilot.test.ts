@@ -163,5 +163,6 @@ describe("Gate 3 memo", () => {
     expect(canRequestMemo({ ...owner, role: "marcom" }, launch(), 14).ok).toBe(false);
     expect(canAdvanceClock(owner, launch()).ok).toBe(false);
     expect(canAdvanceClock({ ...owner, role: "experiment_lead" }, launch()).ok).toBe(true);
+    expect(canAdvanceClock({ ...owner, role: "ceo" }, launch()).ok).toBe(false);
   });
 });

@@ -25,9 +25,12 @@ export function canRequestMemo(user: User, launch: Launch, daysRun: number): { o
   return { ok: true };
 }
 
-/** Demo helper: only the Experiment Lead or the CEO moves the simulated pilot clock. */
+/**
+ * Demo helper: only the Experiment Lead moves the simulated pilot clock. The CEO sits at Gate 3 for Tier 3,
+ * so can't also rush the pilot to the day the decision opens.
+ */
 export function canAdvanceClock(user: User, launch: Launch): { ok: boolean; why?: string } {
-  if (user.role !== "experiment_lead" && user.role !== "ceo") return { ok: false, why: "Only the Experiment Lead or the CEO moves the demo clock." };
+  if (user.role !== "experiment_lead") return { ok: false, why: "Only the Experiment Lead moves the demo clock." };
   if (launch.stage !== "pilot") return { ok: false, why: "The pilot isn't running." };
   const g3 = launch.gates?.G3.status;
   if (g3 === "in_review" || g3 === "waiting_exception") return { ok: false, why: "The council is deciding." };

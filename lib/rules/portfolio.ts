@@ -159,8 +159,9 @@ export function menuSlots(launches: Launch[], total: number): MenuSlots {
   return { used, total, full: used >= total };
 }
 
+/** Demo helper: only the Experiment Lead moves the on-menu clock. The CEO sits at Gate 4 for Tier 3, so can't rush a review. */
 export function canAdvanceLiveClock(user: User, launch: Launch): { ok: boolean; why?: string } {
-  if (user.role !== "experiment_lead" && user.role !== "ceo") return { ok: false, why: "Only the Experiment Lead or the CEO moves the demo clock." };
+  if (user.role !== "experiment_lead") return { ok: false, why: "Only the Experiment Lead moves the demo clock." };
   if (!ON_MENU.includes(launch.stage)) return { ok: false, why: "This product isn't on the menu." };
   const g4 = launch.gates?.G4.status;
   if (g4 === "in_review" || g4 === "waiting_exception") return { ok: false, why: "The review is deciding." };
