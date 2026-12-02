@@ -67,6 +67,15 @@ describe("Finance override", () => {
     expect(overrideStillApplies(override, next)).toBe(false);
   });
 
+  it("doesn't cover a new failing check, such as the budget running out", () => {
+    const budget = { launchCostEgp: 500_000, capexEgp: 500_000, pilotStockEgp: 0, limitEgp: 400_000, usedEgp: 0, quarter: "2026-Q4" };
+    const both = runFinanceCheck({ ...seedLaunch("L-007").spec, proposedPriceEgp: 175 }, limits.hot_beverage, budget);
+    const labels = blocked.items.filter((i) => !i.ok).map((i) => i.label);
+    expect(overrideStillApplies({ ...override, blockedItems: labels, launchCostEgp: 500_000 }, both)).toBe(false);
+    // An override from before the budget check existed doesn't cover a budget block either.
+    expect(overrideStillApplies(override, both)).toBe(false);
+  });
+
   it("is not needed once the check passes", () => {
     // Spec T2: a cheaper build (cost 40 EGP) at 175 EGP clears the 65% floor.
     const cheaper = seedLaunch("L-007").spec.ingredients.map((i) => (i.unit === "g" ? { ...i, unitCostEgp: 0.83334 } : i));

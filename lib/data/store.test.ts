@@ -321,7 +321,9 @@ describe("Should tests", () => {
 
   it("T33: no decision 48 hours after the objection goes to the CEO, who decides; Quality still signs off", () => {
     expect(() => store.resolveDeadlock("L-002", user("u-ceo"), "G1", "approve", "Go ahead with the name")).toThrow(/no deadlock/);
-    expect(() => store.demoPassMeetingTime("L-002", user("u-khadija"), "G1")).toThrow(/Experiment Lead or the CEO/);
+    expect(() => store.demoPassMeetingTime("L-002", user("u-khadija"), "G1")).toThrow(/Only the Experiment Lead/);
+    // The CEO decides deadlocks, so can't fast-forward the wait that creates one.
+    expect(() => store.demoPassMeetingTime("L-002", user("u-ceo"), "G1")).toThrow(/Only the Experiment Lead/);
     store.demoPassMeetingTime("L-002", user("u-exp"), "G1");
     expect(store.getLaunch("L-002")!.gates!.G1.status).toBe("waiting_exception");
     expect(store.listAudit("L-002").some((e) => /deadlock escalated to the CEO/.test(e.action))).toBe(true);
@@ -392,7 +394,8 @@ describe("Open items: written window, budget, autonomy", () => {
     store.decideGate("L-002", user("u-quality"), "G1", "approve", "");
     store.runTimers();
     expect(store.getLaunch("L-002")!.gates!.G1.meeting).toBeUndefined();
-    expect(() => store.demoPassWrittenWindow("L-002", user("u-khadija"), "G1")).toThrow(/Experiment Lead or the CEO/);
+    expect(() => store.demoPassWrittenWindow("L-002", user("u-khadija"), "G1")).toThrow(/Only the Experiment Lead/);
+    expect(() => store.demoPassWrittenWindow("L-002", user("u-ceo"), "G1")).toThrow(/Only the Experiment Lead/);
     store.demoPassWrittenWindow("L-002", user("u-exp"), "G1");
     const g1 = store.getLaunch("L-002")!.gates!.G1;
     expect(g1.meeting?.overdue).toBe(true);
@@ -410,6 +413,8 @@ describe("Open items: written window, budget, autonomy", () => {
     const item = () => fin().items.find((i) => i.label === "Launch budget")!;
     expect(item().ok).toBe(true);
     expect(item().detail).toMatch(/capex .* pilot stock .* left of/);
+    // Sample launches already on the menu spent their budget in earlier quarters: nothing is used this quarter yet.
+    expect(item().detail).toMatch(/1,500,000 EGP left of 1,500,000 EGP/);
     expect(() => store.updateRule(user("u-ceo"), "launchBudgetEgp", 1000)).toThrow(/owns/);
     store.updateRule(user("u-finance"), "launchBudgetEgp", 400_000);
     expect(item().ok).toBe(false);
@@ -417,6 +422,27 @@ describe("Open items: written window, budget, autonomy", () => {
     expect(store.listAudit("L-003").some((e) => e.action === "Finance check blocked" && /Launch budget/.test(e.details))).toBe(true);
     store.updateRule(user("u-finance"), "launchBudgetEgp", 1_500_000);
     expect(item().ok).toBe(true);
+  });
+
+  it("Budget: passing Gate 1 records the spend, and a Finance override doesn't cover a later budget block", () => {
+    // Kretze Pretzels' Gate 1 is with the CEO after the window test above; Quality already signed off, so the CEO's call passes it.
+    store.resolveDeadlock("L-002", user("u-ceo"), "G1", "approve", "Go ahead with the pilot");
+    expect(store.getLaunch("L-002")!.stage).toBe("prepare");
+    const spent = store.getLaunch("L-002")!.budgetSpend;
+    expect(spent).toHaveLength(1);
+    expect(spent![0].pilotStockEgp).toBeGreaterThan(0);
+    expect(store.listAudit("L-002").some((e) => e.action === "Launch budget spent")).toBe(true);
+    const left = store.getLaunch("L-003")!.financeCheck!.items.find((i) => i.label === "Launch budget")!.detail;
+    expect(left).not.toMatch(/1,500,000 EGP left/);
+
+    // Finance overrides a price block on L-003, then lowers the budget: the new budget block is not covered.
+    store.mutateLaunch("L-003", user("u-shorouk"), "Price", (l) => ((l.spec.proposedPriceEgp = 5000), "price 5000"));
+    store.overrideFinance("L-003", user("u-finance"), "Premium gift box, priced on purpose");
+    expect(store.getLaunch("L-003")!.financeCheck!.override).toBeTruthy();
+    store.updateRule(user("u-finance"), "launchBudgetEgp", 400_000);
+    expect(store.getLaunch("L-003")!.financeCheck!.override).toBeUndefined();
+    expect(store.listAudit("L-003").some((e) => e.action === "Finance override no longer applies")).toBe(true);
+    store.updateRule(user("u-finance"), "launchBudgetEgp", 1_500_000);
   });
 
   it("T26 + autonomy: an error lowers the agent; below Level 3 its result needs the owning team to confirm", async () => {

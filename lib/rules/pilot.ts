@@ -6,6 +6,7 @@
  */
 import type { Category, GateProposal, Launch, Store, Threshold, ThresholdMetric, User } from "@/lib/types";
 import { marginPct } from "@/lib/rules/cost";
+import { cairoToday } from "@/lib/rules/dates";
 
 export const PILOT_SOURCE = "POS – simulated sample data";
 
@@ -78,7 +79,8 @@ export function pilotDaysRun(launch: Launch, today: string): number {
   return Math.max(0, Math.min(pd.durationDays, days));
 }
 
-export const todayIso = () => new Date().toISOString().slice(0, 10);
+/** Today's date in Cairo (YYYY-MM-DD). */
+export const todayIso = () => cairoToday();
 
 // ---------- simulated POS data ----------
 

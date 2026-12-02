@@ -35,7 +35,9 @@ import {
   LEVEL_LABEL,
   monthlySample,
 } from "@/lib/rules/spotcheck";
-import { budgetInput } from "@/lib/rules/budget";
+import { budgetInput, quarterOf, spendAtLock } from "@/lib/rules/budget";
+import { cairoDate } from "@/lib/rules/dates";
+import { egp } from "@/lib/format";
 import { canOverrideCapacity, capacitySignature, DEFAULT_MAX_PREP_SECONDS, runCapacityCheck } from "@/lib/rules/capacity";
 import { canCompleteCloseOut, canConfirmEarlyStop, canPublish, closeOutTasks, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
 import { canCreateLaunch, canManageUsers } from "@/lib/rules/permissions";
@@ -79,6 +81,8 @@ interface Db {
   limits: Limits;
   audit: AuditEvent[];
   spotChecks?: SpotCheck[];
+  /** The quarter the launch budgets were last checked for. */
+  budgetQuarter?: string;
 }
 
 type SeedLaunch = Omit<Launch, "tier" | "tierReasons" | "version" | "createdAt" | "updatedAt">;
@@ -174,6 +178,13 @@ function db(): Db {
       l.thresholdsLockedAt = l.lockedAt;
       changed = true;
     }
+  }
+  // A new quarter (or data saved before budget spends were recorded): the budget resets, so re-check open launches.
+  const quarter = quarterOf(todayIso());
+  if (loaded.budgetQuarter !== quarter) {
+    loaded.budgetQuarter = quarter;
+    recheckBudgets(loaded);
+    changed = true;
   }
   if (changed) save(loaded);
   return loaded;
@@ -377,6 +388,7 @@ export function overrideFinance(launchId: string, user: User, reason: string): L
     marginPct: check.marginPct,
     priceEgp: check.priceEgp,
     launchCostEgp: check.launchCostEgp,
+    blockedItems: check.items.filter((i) => !i.ok).map((i) => i.label),
   };
   d.audit.push(
     event({
@@ -657,10 +669,21 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
     launch.thresholdsLockedAt ??= launch.lockedAt;
     launch.stage = "prepare";
     d.audit.push(event({ actor: "system", action: "Spec locked", details: "Recipe, price, pilot targets, control stores and stop rule are now frozen.", ...base }));
+    // The launch spends its budget now (capex once, pilot stock each pilot). Other open launches are re-checked.
+    const spend = spendAtLock(launch);
+    launch.budgetSpend = [...(launch.budgetSpend ?? []), { at: launch.lockedAt, ...spend }];
+    d.audit.push(
+      event({
+        actor: "agent:finance",
+        action: "Launch budget spent",
+        details: `${egp(spend.capexEgp + spend.pilotStockEgp)} (capex ${egp(spend.capexEgp)} + pilot stock ${egp(spend.pilotStockEgp)}) from ${quarterOf(launch.lockedAt)}`,
+        ...base,
+      }),
+    );
     recheckBudgets(d);
   } else if (gate === "G2") {
     launch.stage = "pilot";
-    if (launch.pilotDesign) launch.pilotDesign.startDate = nowIso().slice(0, 10);
+    if (launch.pilotDesign) launch.pilotDesign.startDate = todayIso();
     d.audit.push(event({ actor: "system", action: "Pilot is live", details: "Test stores start today.", ...base }));
     notifyStores(d, launch, launch.pilotDesign?.testStoreIds ?? [], `${launch.name} pilot starts today. Training and materials are in the packs.`);
   } else if (gate === "G3") {
@@ -910,31 +933,53 @@ export function resolveDeadlock(launchId: string, user: User, gate: GateId, deci
 export function demoPassMeetingTime(launchId: string, user: User, gate: GateId) {
   const d = db();
   const launch = findLaunch(d, launchId);
-  if (user.role !== "experiment_lead" && user.role !== "ceo") throw new Error("Only the Experiment Lead or the CEO moves the demo clock.");
+  assertDemoClock(user);
   const st = launch.gates[gate];
   if (!st.meeting || st.meeting.round !== st.round || st.status !== "in_review") throw new Error("There is no open council meeting.");
+  const original = st.meeting.at;
   st.meeting.at = new Date(Date.parse(st.meeting.at) - DEADLOCK_HOURS * 3_600_000).toISOString();
   d.audit.push(
-    event({ actor: `user:${user.id}`, action: `Demo: ${DEADLOCK_HOURS} hours passed on the council meeting`, launchId, recordVersion: launch.version, details: gateLabel(gate) }),
+    event({
+      actor: `user:${user.id}`,
+      action: `Demo: ${DEADLOCK_HOURS} hours passed on the council meeting`,
+      launchId,
+      recordVersion: launch.version,
+      details: `${gateLabel(gate)}. Meeting really called at ${original}; demo clock set it to ${st.meeting.at}.`,
+    }),
   );
   save(d);
   runTimers();
 }
 
-const ROLE_NAMES: Partial<Record<Role, string>> = { ops_excellence: "Ops Excellence", marcom: "Marcom", quality: "Quality", ceo: "the CEO" };
+/**
+ * Demo clocks fast-forward the council timers. Only the Experiment Lead (who runs the demo and never sits at a
+ * gate) may move them: the CEO decides deadlocks, so the CEO can't also skip the wait that creates one.
+ */
+function assertDemoClock(user: User) {
+  if (user.role !== "experiment_lead") throw new Error("Only the Experiment Lead moves the demo clock. The CEO decides deadlocks, so can't skip the wait.");
+}
+
+const ROLE_NAMES: Partial<Record<Role, string>> ={ ops_excellence: "Ops Excellence", marcom: "Marcom", quality: "Quality", ceo: "the CEO" };
 
 /** Demo only: let the 24-hour written window pass on a Tier 2 round, so the automatic meeting can be shown. Logged. */
 export function demoPassWrittenWindow(launchId: string, user: User, gate: GateId) {
   const d = db();
   const launch = findLaunch(d, launchId);
-  if (user.role !== "experiment_lead" && user.role !== "ceo") throw new Error("Only the Experiment Lead or the CEO moves the demo clock.");
+  assertDemoClock(user);
   const st = launch.gates[gate];
   if (launch.tier !== 2 || st.status !== "in_review" || !st.proposedAt || st.meeting?.round === st.round) {
     throw new Error("There is no open Tier 2 written round.");
   }
+  const original = st.proposedAt;
   st.proposedAt = new Date(Date.parse(st.proposedAt) - WRITTEN_WINDOW_HOURS * 3_600_000).toISOString();
   d.audit.push(
-    event({ actor: `user:${user.id}`, action: `Demo: ${WRITTEN_WINDOW_HOURS} hours passed on the written round`, launchId, recordVersion: launch.version, details: gateLabel(gate) }),
+    event({
+      actor: `user:${user.id}`,
+      action: `Demo: ${WRITTEN_WINDOW_HOURS} hours passed on the written round`,
+      launchId,
+      recordVersion: launch.version,
+      details: `${gateLabel(gate)}. Really submitted at ${original}; demo clock set it to ${st.proposedAt}.`,
+    }),
   );
   save(d);
   runTimers();
@@ -972,7 +1017,10 @@ export function confirmAgentResult(launchId: string, user: User, agent: string) 
       details: `${result}. The agent is at ${LEVEL_LABEL[level]}, so a person confirms its result (${basis}).`,
     }),
   );
-  for (const g of ["G0", "G1", "G3"] as const) if (launch.gates[g].status === "in_review") settleGate(d, launch, g);
+  for (const g of ["G0", "G1", "G3"] as const) {
+    const s = launch.gates[g].status;
+    if (s === "in_review" || s === "waiting_exception") settleGate(d, launch, g);
+  }
   save(d);
 }
 
@@ -1124,7 +1172,7 @@ export function updateRule(user: User, key: RuleKey, value: number) {
 export function getSpotCheck(month = todayIso().slice(0, 7)) {
   const d = db();
   const checks = d.spotChecks ?? [];
-  const outputs = d.audit.filter((e) => e.actor.startsWith("agent:") && e.at.slice(0, 7) === month).length;
+  const outputs = d.audit.filter((e) => e.actor.startsWith("agent:") && cairoDate(e.at).slice(0, 7) === month).length;
   return {
     month,
     outputs,

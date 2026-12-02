@@ -15,6 +15,7 @@ import { canEditRule, ruleValue } from "@/lib/rules/rulebook";
 import { agentLevel, canConfirmAgent, canSpotCheck, confirmationBasis, isConfirmed, monthlySample } from "@/lib/rules/spotcheck";
 import { evaluateGate, gateChecks, type GateContext } from "@/lib/rules/gates";
 import { budgetUsedEgp, launchCostEgp, pilotStockEgp, quarterOf } from "@/lib/rules/budget";
+import { cairoDate } from "@/lib/rules/dates";
 
 const as = (role: Role) => ({ id: `u-${role}`, name: role, role });
 
@@ -140,12 +141,24 @@ describe("quarterly launch budget", () => {
       pilotDesign: { testStoreIds: ["S01", "S02"], durationDays: 14 },
       ...over,
     }) as unknown as Launch;
-  it("costs capex plus pilot stock, and counts launches locked this quarter", () => {
+  it("costs capex plus pilot stock, and counts only spends recorded this quarter", () => {
     expect(pilotStockEgp(launch())).toBe(20 * 10 * 2 * 14);
     expect(launchCostEgp(launch())).toBe(50_000 + 5_600);
     expect(quarterOf("2026-12-02")).toBe("2026-Q4");
-    const others = [launch({ lockedAt: "2026-10-05T00:00:00Z" }), launch({ lockedAt: "2026-09-30T00:00:00Z" }), launch()];
+    const spent = (at: string) => launch({ budgetSpend: [{ at, capexEgp: 50_000, pilotStockEgp: 5_600 }] });
+    // A lock date alone (sample data) spends nothing; only recorded spends count.
+    const others = [spent("2026-10-05T00:00:00Z"), spent("2026-09-30T12:00:00Z"), launch({ lockedAt: "2026-11-01T00:00:00Z" })];
     expect(budgetUsedEgp(others, "2026-12-02")).toBe(55_600);
+  });
+  it("after an Iterate, capex isn't spent twice; the new pilot's stock is", () => {
+    const again = launch({ budgetSpend: [{ at: "2026-10-05T00:00:00Z", capexEgp: 50_000, pilotStockEgp: 5_600 }] });
+    expect(launchCostEgp(again)).toBe(5_600);
+  });
+  it("uses Cairo dates: 23:30 UTC on 30 Sep is 1 Oct in Cairo (Q4)", () => {
+    expect(cairoDate("2026-09-30T23:30:00Z")).toBe("2026-10-01");
+    expect(quarterOf("2026-09-30T23:30:00Z")).toBe("2026-Q4");
+    // Gate 1 at 00:30 Sunday in Cairo (Saturday 22:30 UTC) counts from Sunday: 5 working days → next Sunday.
+    expect(earliestPilotStart({ lockedAt: "2026-12-05T22:30:00Z" } as Launch)).toBe("2026-12-13");
   });
 });
 
@@ -166,6 +179,12 @@ describe("lowered agents need the owning team to confirm (autonomy enforcement)"
     expect(isConfirmed("finance", done, "2026-12-02")).toBe(true);
     expect(confirms(done, { finance: 2 }).map((c) => c.ok)).toEqual([true]);
     expect(isConfirmed("finance", { ...done, version: 5 }, "2026-12-02")).toBe(false);
+  });
+  it("lapses when the agent's result changes without a new version (limits or budget moved)", () => {
+    const tiered = { ...base, tier: 2 } as Launch;
+    const c = { agent: "tiering", basis: confirmationBasis("tiering", tiered, "2026-12-02"), userId: "u-q", at: "" };
+    expect(isConfirmed("tiering", { ...tiered, agentConfirmations: [c] }, "2026-12-02")).toBe(true);
+    expect(isConfirmed("tiering", { ...tiered, tier: 1, agentConfirmations: [c] } as Launch, "2026-12-02")).toBe(false);
   });
   it("only the owning team confirms; an agent at Level 3 has nothing to confirm", () => {
     expect(canConfirmAgent(as("finance"), "finance", 2).ok).toBe(true);

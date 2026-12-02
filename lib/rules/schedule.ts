@@ -3,6 +3,7 @@
  * pilot-end reminders and the 48-hour council deadlock timer. Pure functions.
  */
 import type { GateState, Launch, Tier } from "@/lib/types";
+import { cairoDate } from "@/lib/rules/dates";
 
 export const DEFAULT_NOTICE_WORKING_DAYS = 5;
 export const DEADLOCK_HOURS = 48;
@@ -28,7 +29,8 @@ export function addWorkingDays(iso: string, n: number): string {
 /** Earliest pilot start: N working days after Gate 1, so stores get notice. */
 export function earliestPilotStart(launch: Launch, noticeDays = DEFAULT_NOTICE_WORKING_DAYS): string | undefined {
   if (!launch.lockedAt || Number.isNaN(Date.parse(launch.lockedAt.slice(0, 10)))) return undefined;
-  return addWorkingDays(launch.lockedAt, noticeDays);
+  // Count from the Cairo date Gate 1 passed on, not the UTC one.
+  return addWorkingDays(cairoDate(launch.lockedAt), noticeDays);
 }
 
 export function noticeOk(launch: Launch, today: string, noticeDays = DEFAULT_NOTICE_WORKING_DAYS): boolean {

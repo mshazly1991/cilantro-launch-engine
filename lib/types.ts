@@ -108,6 +108,8 @@ export interface FinanceOverride {
   priceEgp: number;
   /** Launch cost the override was granted for (budget check). */
   launchCostEgp?: number;
+  /** The failing checks this override covers. A new failing check (e.g. the budget) is not covered. */
+  blockedItems?: string[];
 }
 
 export interface FinanceCheck {
@@ -281,6 +283,8 @@ export interface Launch {
   pilotReminders?: { daysLeft: number; at: string }[];
   /** An agent below its starting autonomy: a person in the owning team confirms its result before it counts. */
   agentConfirmations?: { agent: string; basis: string; userId: string; at: string }[];
+  /** Launch budget spent, recorded each time Gate 1 passes (capex once; pilot stock per pilot). */
+  budgetSpend?: { at: string; capexEgp: number; pilotStockEgp: number }[];
   version: number;
   /** The record (recipe, price) freezes at Gate 1. Iterate reopens it. */
   lockedAt?: string;

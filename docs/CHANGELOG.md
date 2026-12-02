@@ -1,5 +1,16 @@
 # Changelog
 
+## Review fixes (2026-12-02)
+
+An independent review of the Should-gaps and open-items commits found these, and each is fixed with a test:
+- **Finance override and budget:** an override now covers only the checks that were failing when Finance granted it. If the budget runs out afterwards, the override lapses and Finance has to decide again (integrity rule 8). Overrides granted before the budget check existed never cover a budget block.
+- **Budget spend:** a launch's spend is now recorded when it passes Gate 1, with its date, and logged as "Launch budget spent". Before, the system guessed spend from lock dates, so sample launches already on the menu counted as this quarter's spend. After an Iterate, capex isn't counted twice, but the new pilot's stock is. A new quarter re-checks open launches automatically.
+- **Demo clocks:** only the Experiment Lead can fast-forward the 24-hour and 48-hour timers. The CEO decides deadlocks, so can't also skip the wait that creates one. The log keeps the original times.
+- **Confirmations of lowered agents:** a confirmation now covers the agent's result as well as the record version. If Finance changes limits and the tier or Finance result moves, the confirmation lapses. A confirmation also re-checks gates that are waiting for the CEO.
+- **Cairo dates:** "today", the store-notice count, quarters and spot-check months now follow the Cairo calendar, not UTC.
+- Left as is: overwriting an approved pack while Gate 2 is in review keeps the gate waiting until that team approves again. It's the intended effect, and the gate recovers on its own.
+- 125 tests passing. Type check and build clean.
+
 ## Open items closed (2026-12-02)
 
 - **Tier 2 24-hour window:** if any seat still hasn't decided 24 hours after a Tier 2 council submission, the written round automatically becomes a council meeting. It's logged, the seats and the owner are told, and the 48-hour deadlock clock to the CEO starts. Gate 1 shows "Written approval due by …", and there's a logged demo button to let the 24 hours pass.

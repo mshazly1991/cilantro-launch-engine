@@ -4,6 +4,9 @@
  */
 import type { AuditEvent, GateId, Launch, Role, SpotCheck, User } from "@/lib/types";
 import { pilotDaysRun } from "@/lib/rules/pilot";
+import { cairoDate } from "@/lib/rules/dates";
+import { financeStatus } from "@/lib/agents/finance";
+import { capacityStatus } from "@/lib/rules/capacity";
 
 export const SAMPLE_SHARE = 0.1;
 
@@ -28,7 +31,8 @@ export const AGENT_LABEL: Record<string, string> = {
 
 export const LEVEL_LABEL: Record<number, string> = { 1: "Level 1 · draft only", 2: "Level 2 · act after approval", 3: "Level 3 · act and report" };
 
-const monthOf = (iso: string) => iso.slice(0, 7);
+/** The Cairo month an output belongs to. */
+const monthOf = (iso: string) => cairoDate(iso).slice(0, 7);
 
 /** Small stable hash so the month's sample doesn't change between page loads. */
 function hash(s: string): number {
@@ -81,9 +85,23 @@ export const GATE_AGENTS: Partial<Record<GateId, string[]>> = {
   G3: ["readout"],
 };
 
-/** What a confirmation covers: this record version, or for the Pilot Analyst this pilot day. It lapses when that moves. */
+/**
+ * What a confirmation covers: the record version and the agent's result on it (or, for the Pilot Analyst, the pilot
+ * day). Results can change without a new version (limits or budget move), so the result is part of it: it lapses then too.
+ */
 export function confirmationBasis(agent: string, launch: Launch, today: string): string {
-  return agent === "readout" ? `day ${pilotDaysRun(launch, today)}` : `version ${launch.version}`;
+  switch (agent) {
+    case "readout":
+      return `day ${pilotDaysRun(launch, today)}`;
+    case "tiering":
+      return `version ${launch.version} · Tier ${launch.tier}`;
+    case "finance":
+      return `version ${launch.version} · Finance ${financeStatus(launch.financeCheck)}`;
+    case "capacity":
+      return `version ${launch.version} · capacity ${capacityStatus(launch.capacityCheck)}`;
+    default:
+      return `version ${launch.version}`;
+  }
 }
 
 export function isConfirmed(agent: string, launch: Launch, today: string): boolean {

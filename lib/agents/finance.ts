@@ -53,14 +53,23 @@ export function runFinanceCheck(spec: Spec, band: CategoryLimits, budget?: Budge
   };
 }
 
-/** An override covers one specific block. If the price, margin or launch cost moves, it lapses and the agent re-decides. */
+/** Overrides granted before the budget check existed covered only these checks. */
+const PRE_BUDGET_ITEMS = ["Recipe is costed", "Gross margin", "Price band"];
+
+/**
+ * An override covers one specific block: the checks that were failing when Finance granted it, at those numbers.
+ * If a new check fails (say the budget runs out) or the price, margin or launch cost moves, it lapses.
+ */
 export function overrideStillApplies(override: FinanceOverride | undefined, next: FinanceResult): boolean {
   if (!override) return false;
+  const covered = override.blockedItems ?? PRE_BUDGET_ITEMS;
+  const failing = next.items.filter((i) => !i.ok).map((i) => i.label);
   return (
     next.result === "block" &&
+    failing.every((label) => covered.includes(label)) &&
     override.marginPct === next.marginPct &&
     override.priceEgp === next.priceEgp &&
-    (override.launchCostEgp ?? next.launchCostEgp) === next.launchCostEgp
+    (override.launchCostEgp === undefined || next.launchCostEgp === undefined || override.launchCostEgp === next.launchCostEgp)
   );
 }
 

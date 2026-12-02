@@ -65,8 +65,10 @@ function CouncilMeeting({ launch, user, gate }: { launch: Launch; user: User; ga
   const meeting = st.meeting?.round === st.round ? st.meeting : undefined;
   const object = canObject(user, launch, gate);
   const resolve = canResolveDeadlock(user, launch, gate);
-  const demo = meeting && st.status === "in_review" && !st.escalatedAt && (user.role === "experiment_lead" || user.role === "ceo");  const ceoCall = st.ceoResolution?.round === st.round ? st.ceoResolution : undefined;
-  const clockUser = user.role === "experiment_lead" || user.role === "ceo";
+  // Demo clocks are the Experiment Lead's only: the CEO decides deadlocks, so can't skip the wait.
+  const clockUser = user.role === "experiment_lead";
+  const demo = meeting && st.status === "in_review" && !st.escalatedAt && clockUser;
+  const ceoCall = st.ceoResolution?.round === st.round ? st.ceoResolution : undefined;
   const writtenRound = launch.tier === 2 && requiredSeats(gate, launch.tier).length >= 2 && st.status === "in_review" && !meeting;
   const windowEnds = writtenRound ? writtenWindowEnds(st) : undefined;
 
