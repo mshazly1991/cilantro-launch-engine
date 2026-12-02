@@ -1,6 +1,16 @@
-import { decideGateAction, overruleVetoAction, proposeGateAction } from "@/app/actions";
+import {
+  decideGateAction,
+  demoPassMeetingTimeAction,
+  objectAction,
+  overruleVetoAction,
+  proposeGateAction,
+  resolveDeadlockAction,
+} from "@/app/actions";
+import { DEADLOCK_HOURS } from "@/lib/rules/schedule";
 import {
   canDecide,
+  canObject,
+  canResolveDeadlock,
   canOverrule,
   canPropose,
   GATE_NAME,
@@ -45,6 +55,77 @@ function Diamond({ status, current }: { status: GateStatus; current: boolean }) 
     <span className={`flex h-7 w-7 rotate-45 items-center justify-center rounded-md ${fill} ${current ? "ring-2 ring-teal ring-offset-2 ring-offset-white" : ""}`}>
       <span className="-rotate-45 text-xs font-bold">{status === "passed" ? "✓" : status === "vetoed" ? "✕" : ""}</span>
     </span>
+  );
+}
+
+/** T32/T33: an objection turns the written round into a council meeting; 48 hours without a decision goes to the CEO. */
+function CouncilMeeting({ launch, user, gate }: { launch: Launch; user: User; gate: GateId }) {
+  const st = launch.gates![gate];
+  const meeting = st.meeting?.round === st.round ? st.meeting : undefined;
+  const object = canObject(user, launch, gate);
+  const resolve = canResolveDeadlock(user, launch, gate);
+  const demo = meeting && st.status === "in_review" && !st.escalatedAt && (user.role === "experiment_lead" || user.role === "ceo");
+  const ceoCall = st.ceoResolution?.round === st.round ? st.ceoResolution : undefined;
+
+  return (
+    <div className="mt-4 space-y-3">
+      {object.ok && (
+        <details className="rounded-xl bg-cream px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Object: call a council meeting</summary>
+          <form action={objectAction.bind(null, launch.id, gate)} className="mt-2 space-y-2">
+            <textarea name="reason" required minLength={10} rows={2} className="w-full" placeholder="What you object to" />
+            <p className="text-xs text-muted">
+              The written round becomes a 30-minute council meeting and the others are told. With no decision in {DEADLOCK_HOURS} hours,
+              the CEO decides.
+            </p>
+            <button className={ghostButtonClass}>Object and call the meeting</button>
+          </form>
+        </details>
+      )}
+      {meeting && (
+        <div className={`rounded-xl p-3 text-sm ${st.status === "waiting_exception" && st.escalatedAt ? "bg-orange/15" : "bg-butter"}`}>
+          <p className="font-semibold">
+            {ceoCall
+              ? "Deadlock decided by the CEO"
+              : st.escalatedAt
+                ? `Deadlock: with the CEO since ${dateTime(st.escalatedAt)}`
+                : "Council meeting called (30 minutes)"}
+          </p>
+          <p className="mt-1">
+            {getUser(meeting.userId)?.name} ({ROLE_LABEL[meeting.role]}) objected on {dateTime(meeting.at)}: &ldquo;{meeting.reason}&rdquo;
+          </p>
+          {!st.escalatedAt && (
+            <p className="mt-1 text-xs text-muted">Each seat records its decision after the meeting. With no decision in {DEADLOCK_HOURS} hours, it goes to the CEO.</p>
+          )}
+          {ceoCall && (
+            <p className="mt-1">
+              CEO decided <b>{ceoCall.decision.toUpperCase()}</b>: &ldquo;{ceoCall.reason}&rdquo;
+              {ceoCall.decision === "approve" && " Quality's food-safety decision still stands on its own."}
+            </p>
+          )}
+          {demo && (
+            <form action={demoPassMeetingTimeAction.bind(null, launch.id, gate)} className="mt-2">
+              <button className={ghostButtonClass}>Demo: let {DEADLOCK_HOURS} hours pass</button>
+            </form>
+          )}
+        </div>
+      )}
+      {resolve.ok && (
+        <form action={resolveDeadlockAction.bind(null, launch.id, gate)} className="space-y-2 rounded-xl bg-cream p-3">
+          <p className="text-sm font-semibold">Decide the deadlock</p>
+          <textarea name="reason" required minLength={10} rows={2} className="w-full" placeholder="Your reason" />
+          <div className="flex flex-wrap gap-2">
+            <button name="decision" value="approve" className={buttonClass}>
+              Approve
+            </button>
+            <button name="decision" value="reject" className={`${ghostButtonClass} text-maroon`}>
+              Send back to the owner
+            </button>
+          </div>
+          <p className="text-xs text-muted">Approve clears the council seats, never Quality&rsquo;s food-safety sign-off.</p>
+        </form>
+      )}
+    </div>
   );
 }
 
@@ -164,13 +245,15 @@ export function GatesPanel({
               {seats.map((role) => {
                 const s = seatStatus(st, role);
                 const a = s.approval;
+                const ceoCleared =
+                  s.status === "pending" && role !== "quality" && st.ceoResolution?.round === st.round && st.ceoResolution.decision === "approve";
                 return (
                   <li key={role} className="py-3 text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{ROLE_LABEL[role]}</span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          s.status === "approved"
+                          s.status === "approved" || ceoCleared
                             ? "bg-teal text-cream"
                             : s.status === "vetoed"
                               ? "bg-maroon text-cream"
@@ -179,7 +262,7 @@ export function GatesPanel({
                                 : "bg-white text-muted"
                         }`}
                       >
-                        {s.status === "approved" ? "Approved" : s.status === "vetoed" ? "Veto" : s.status === "overruled" ? "Veto overruled" : open ? "Waiting" : "—"}
+                        {ceoCleared ? "Cleared by CEO" : s.status === "approved" ? "Approved" : s.status === "vetoed" ? "Veto" : s.status === "overruled" ? "Veto overruled" : open ? "Waiting" : "—"}
                       </span>
                     </div>
                     {VETO_MEANING[role] && <div className="text-xs text-muted">Veto: {VETO_MEANING[role]}</div>}
@@ -261,6 +344,7 @@ export function GatesPanel({
                 </form>
               )}
               {!decide.ok && isSeat && open && <p className="text-sm text-muted">{decide.why}</p>}
+              <CouncilMeeting launch={launch} user={user} gate={focus} />
               {st.status === "vetoed" && (
                 <p className="mt-3 rounded-xl bg-salmon/40 p-3 text-sm font-semibold text-maroon">
                   {approvals.some((a) => a.role === "quality" && a.decision === "veto")

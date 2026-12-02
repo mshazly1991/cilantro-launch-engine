@@ -38,6 +38,8 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 - **Input:** daily sales for test and control stores (simulated in MVP), complaints, audit scores, locked thresholds.
 - **Daily readout:** uplift vs control, attachment rate, progress vs target, stop-rule status.
 - **Status:** On track, At risk, or Stop rule hit. On Stop rule hit, Ops Excellence confirms the early stop.
+- **Reminders:** tells the Launch Owner 3, 2 and 1 days before the pilot ends (logged as `agent:readout`).
+- **Control stores (Level 1, suggest only):** matched controls for the chosen test stores; a person applies them.
 - **Recommendation (computed by code, not the LLM):** SCALE only when units ≥ 95% of target, attachment ≥ target, test beats control, margin ≥ the Finance floor and complaints ≤ baseline; STOP if the stop rule fired; otherwise ITERATE.
 - **Scale memo (LLM):** result vs locked thresholds, the five conditions, recommendation, **the strongest case against**, risks, rollout and stock plan (60 days' cover), data sources.
 - **Never:** decides. The council decides at G3.

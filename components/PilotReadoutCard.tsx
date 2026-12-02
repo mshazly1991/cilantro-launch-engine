@@ -58,6 +58,12 @@ export function PilotReadoutCard({ launch, user, readout }: { launch: Launch; us
       <p className="mb-4 text-sm text-muted">
         Test stores against control stores, judged on the targets locked at Gate 1. Updated daily by the Pilot Readout agent.
       </p>
+      {launch.stage === "pilot" && (launch.pilotReminders?.length ?? 0) > 0 && (
+        <p className="mb-4 rounded-xl bg-butter px-4 py-2.5 text-sm">
+          <b>Reminders sent to the Launch Owner:</b>{" "}
+          {launch.pilotReminders!.map((r) => `${r.daysLeft} day${r.daysLeft === 1 ? "" : "s"} left (${dateTime(r.at)})`).join(" · ")}
+        </p>
+      )}
 
       {readout.daysRun === 0 ? (
         <p className="text-sm">The pilot started today. The first results arrive tomorrow.</p>

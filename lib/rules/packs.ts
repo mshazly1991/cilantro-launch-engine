@@ -89,12 +89,15 @@ export function canEditPack(user: User, launch: Launch, team: PackTeam): Allowed
   return canDecidePack(user, launch, team);
 }
 
-export function canRedraftPack(user: User, launch: Launch, team: PackTeam): Allowed {
+/** T15: re-running the agent over an approved pack asks first; if confirmed, the approval resets. */
+export function canRedraftPack(user: User, launch: Launch, team: PackTeam, confirmOverwrite = false): Allowed {
   const pack = openPack(launch, team);
   if (!pack) return { ok: false, why: "There is no pack to redraft." };
   if (user.role !== "launch_owner" && user.role !== PACK_APPROVER[team]) {
     return { ok: false, why: `Only the Launch Owner or ${PACK_TEAM_LABEL[team]} asks for a new draft.` };
   }
-  if (packState(launch, team) === "approved") return { ok: false, why: "This pack is approved." };
+  if (packState(launch, team) === "approved" && !confirmOverwrite) {
+    return { ok: false, why: `This pack is approved. Confirm to overwrite it; ${PACK_TEAM_LABEL[team]}'s approval will reset.` };
+  }
   return { ok: true };
 }

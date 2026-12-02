@@ -34,8 +34,12 @@ The council is Ops Excellence, Marcom and Quality. Finance is not a seat: its sa
 | G4 Keep / Fix / Kill | Council | Council | Council + CEO |
 
 - **G0 checks:** the idea is written and the target customer is named. A new launch starts in Find and bet.
-- **G1** also needs the Ops capacity agent to pass (prep time ≤ the quarter limit, 90 s; no new equipment) or Ops Excellence to override it.
-- **G2** also needs IT to publish the product (POS, app, Talabat) after the IT pack is approved. Going live notifies the test stores.
+- **G1** also needs the Ops capacity agent to pass (prep time ≤ the quarter limit, 90 s; no new equipment) or Ops Excellence to override it, a **Good** taste test (Tasting Team) and a customer test score (CRM), both recorded by the Launch Owner. Iterate asks for both again.
+- **G2** also needs IT to publish the product (POS, app, Talabat) after the IT pack is approved, and **5 working days' store notice** after Gate 1 (Sunday to Thursday; IT's rule), unless the Launch Owner marks the launch Urgent with a reason. Going live notifies the test stores.
+- **Objection → meeting:** in a written council round, any seat can object with a reason. The round becomes a 30-minute council meeting and the other seats and the owner are notified. Seats still record their decisions in the app.
+- **Deadlock → CEO:** with no decision 48 hours after the objection, the gate goes to the CEO. The CEO approves (clears the council seats; Quality's food-safety sign-off is still needed) or sends it back to the owner. Once the CEO decides, the other council seats can't change it.
+- **Pilot reminders:** the Pilot Analyst reminds the Launch Owner 3, 2 and 1 days before the pilot ends, once each, logged.
+- **Control stores:** the Pilot Analyst suggests matched control stores (same area as each test store where possible, else the nearest; never a store in another live pilot). The owner or Experiment Lead applies them; it's logged.
 - **G3 Iterate** goes back to Design as a new version: the recipe unlocks, the gates reset (the bet stays), but the **pilot targets, control stores and stop rule stay locked**. Only the CEO can change them, with a logged reason.
 - **Early stop:** when the stop rule fires, the readout shows "Stop rule hit" and Ops Excellence confirms the stop, with a reason.
 - **Stop or Kill** creates close-out tasks: IT deactivates the product within 1 day, Supply Chain clears the stock within 3 days. Each team marks only its own task done. The affected stores are notified.
@@ -51,6 +55,9 @@ How a gate runs:
 - G1 pass → record and pilot targets lock, stage moves to Prepare. After lock only the CEO can change pilot targets, with a logged reason.
 - G2 pass → pilot goes live. G3 → Scale (rollout), Iterate (back to Design, record unlocked, pilot targets still locked) or Stop.
 - The Admin assigns roles on the Users page and never edits launch data. Every audit entry records the actor's role.
+- **Rules page:** each business rule belongs to one team and only that team changes it (Finance: margin, price band, budget; Ops Excellence: prep time, pilots per area; IT: store notice; Supply Chain: stock cover; Quality: complaints baseline; CEO: menu slots). Every change is logged.
+- **Monthly spot-check:** Finance and Quality review about 10% of the month's agent outputs. Each error lowers that agent's autonomy level by one (never below 1). The level is recorded and shown; limiting what a lowered agent does on its own comes in milestone 8.
+- Re-running the Brief agent over an **approved** pack asks first; if confirmed, that team's approval resets.
 
 ## Risk tiers (computed, never chosen)
 

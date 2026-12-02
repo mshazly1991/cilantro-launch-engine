@@ -28,7 +28,17 @@ import {
   resetToSample,
   updateCategoryLimits,
   updatePilotDesign,
+  objectAtGate,
+  resolveDeadlock,
+  demoPassMeetingTime,
+  recordTasteTest,
+  recordCustomerTest,
+  markUrgent,
+  getControlSuggestion,
+  updateRule,
+  recordSpotCheck,
 } from "@/lib/data/store";
+import { RULES, type RuleKey } from "@/lib/rules/rulebook";
 import type { GateId, GateProposal, PackTeam, Role, ThresholdMetric } from "@/lib/types";
 import { ROLE_LABEL } from "@/lib/labels";
 import { PACK_TEAMS } from "@/lib/rules/packs";
@@ -333,9 +343,9 @@ export async function decidePackAction(launchId: string, team: string, formData:
   done(launchId);
 }
 
-export async function redraftPackAction(launchId: string, team: string) {
+export async function redraftPackAction(launchId: string, team: string, formData?: FormData) {
   const user = await getCurrentUser();
-  await redraftPack(launchId, user, packTeam(team));
+  await redraftPack(launchId, user, packTeam(team), formData?.get("confirmOverwrite") === "on");
   done(launchId);
 }
 
@@ -403,6 +413,82 @@ export async function setUserRoleAction(userId: string, formData: FormData) {
   if (!ROLES.includes(role)) throw new Error("Unknown role.");
   setUserRole(user, userId, role);
   revalidatePath("/", "layout");
+}
+
+// ---------- Should tests: meetings, deadlocks, tests, urgency, controls, rules, spot-check ----------
+
+export async function objectAction(launchId: string, gate: string, formData: FormData) {
+  const user = await getCurrentUser();
+  objectAtGate(launchId, user, gateId(gate), String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function resolveDeadlockAction(launchId: string, gate: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const decision = String(formData.get("decision"));
+  if (decision !== "approve" && decision !== "reject") throw new Error("Choose approve or reject.");
+  resolveDeadlock(launchId, user, gateId(gate), decision, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function demoPassMeetingTimeAction(launchId: string, gate: string) {
+  const user = await getCurrentUser();
+  demoPassMeetingTime(launchId, user, gateId(gate));
+  done(launchId);
+}
+
+export async function recordTasteTestAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const result = String(formData.get("result"));
+  if (result !== "good" && result !== "rework" && result !== "reject") throw new Error("Choose Good, Rework or Reject.");
+  recordTasteTest(launchId, user, result, String(formData.get("note") ?? "").slice(0, 300));
+  done(launchId);
+}
+
+export async function recordCustomerTestAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  recordCustomerTest(
+    launchId,
+    user,
+    num(formData.get("score"), "Score"),
+    num(formData.get("people"), "Customers", { min: 1 }),
+    String(formData.get("note") ?? "").slice(0, 300),
+  );
+  done(launchId);
+}
+
+export async function markUrgentAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  markUrgent(launchId, user, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+/** Applies the Pilot Analyst's suggestion. A person decides; the pilot-design rules (and lock) still apply. */
+export async function useSuggestedControlsAction(launchId: string) {
+  const user = await getCurrentUser();
+  const suggestion = getControlSuggestion(launchId);
+  if (suggestion.length === 0) throw new Error("No suggestion: pick test stores first.");
+  updatePilotDesign(launchId, user, "Used the suggested control stores", (pd) => {
+    pd.controlStoreIds = suggestion;
+    return `Control ${suggestion.join(", ")} (suggested by the Pilot Analyst)`;
+  });
+  done(launchId);
+}
+
+export async function updateRuleAction(key: string, formData: FormData) {
+  const user = await getCurrentUser();
+  if (!RULES.some((r) => r.key === key)) throw new Error("Unknown rule.");
+  updateRule(user, key as RuleKey, num(formData.get("value"), "Value"));
+  revalidatePath("/", "layout");
+}
+
+export async function recordSpotCheckAction(eventId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const verdict = String(formData.get("verdict"));
+  if (verdict !== "correct" && verdict !== "error") throw new Error("Choose correct or error.");
+  recordSpotCheck(user, eventId, verdict, String(formData.get("note") ?? "").slice(0, 500));
+  revalidatePath("/spot-check");
+  revalidatePath("/audit");
 }
 
 export async function resetDemoData() {

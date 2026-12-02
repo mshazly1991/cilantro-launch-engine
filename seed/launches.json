@@ -78,6 +78,8 @@
       "category": "bakery",
       "ownerId": "u-khadija",
       "stage": "design",
+      "tasteTest": { "result": "good", "note": "Crisp outside, soft inside; salt level right", "date": "2026-11-26", "recordedBy": "u-khadija" },
+      "customerTest": { "score": 8.1, "people": 40, "note": "Most would buy it with a coffee", "date": "2026-11-28", "recordedBy": "u-khadija" },
       "spec": {
         "description": "Soft-baked pretzel with sea salt; new supplier for pretzel dough.",
         "ingredients": [
@@ -265,6 +267,6 @@
     "L-006": "Tier 1, on the menu since 28 Aug, FIX at Day 30 and Day 60: Day-90 review due, Portfolio agent proposes KILL",
     "L-007": "Spec test case: Tier 3 (250 EGP outside the 60–220 band), Finance BLOCK (price out of band; margin 68.1%), capacity BLOCK (120 s > 90 s). Set the price to 175 for spec test T7: Tier 1 band, margin 54.4% < 65% still blocks",
     "menuSlots": "3 new-item slots: L-005 and L-006 use two; scaling Spice White Mocha fills the third, so the next Scale needs a KILL first (one in, one out)",
-    "gates": "L-001 is already in pilot (Gates 1 and 2 passed, record locked). L-002 has a complete pilot design and can be taken through Gate 1."
+    "gates": "L-001 is already in pilot (Gates 1 and 2 passed, record locked). L-002 has a complete pilot design, taste and customer tests, and can be taken through Gate 1. Its Gate 2 needs 5 working days' store notice, or Urgent with a reason."
   }
 }

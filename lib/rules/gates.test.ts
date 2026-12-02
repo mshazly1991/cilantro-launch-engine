@@ -52,6 +52,8 @@ function launch(over: Partial<Launch> = {}): Launch {
     },
     financeCheck: { result: "pass", items: [], costEgp: 10, marginPct: 83, priceEgp: 60, checkedAt: "", recordVersion: 3 },
     capacityCheck: { result: "pass", items: [], checkedAt: "", recordVersion: 3 },
+    tasteTest: { result: "good", note: "", date: "2026-11-30", recordedBy: "u-owner" },
+    customerTest: { score: 8, people: 30, note: "", date: "2026-11-30", recordedBy: "u-owner" },
     pilotDesign: pilot,
     gates: emptyGates(),
     ...over,

@@ -267,6 +267,8 @@ export interface Readout {
   recommendation: GateProposal;
   why: string;
   source: string;
+  /** Supply Chain's stock-cover rule, for the rollout plan. */
+  stockCoverDays: number;
 }
 
 /** Complaints per 1,000 units across the existing range (sample data; later Zaki). */
@@ -286,6 +288,14 @@ export interface ScaleFacts {
   forecastUnits: number;
   marginPct: number;
   minMarginPct: number;
+  /** Quality's rule on the Rules page. */
+  complaintsBaseline?: number;
+}
+
+/** Rules page values the readout uses (owned by Quality and Supply Chain). */
+export interface ReadoutRules {
+  complaintsBaseline?: number;
+  stockCoverDays?: number;
 }
 
 /**
@@ -299,7 +309,7 @@ export function scaleConditions(f: ScaleFacts): ScaleCondition[] {
   const unitsTarget = t("units_per_store_day") ?? f.forecastUnits;
   const attachTarget = t("attachment_pct") ?? round((f.forecastUnits / TRANSACTIONS_PER_STORE_DAY) * 100, 2);
   const upliftTarget = t("uplift_vs_control_pct") ?? 0;
-  const complaintsCap = t("complaints_per_1000") ?? COMPLAINTS_BASELINE_PER_1000;
+  const complaintsCap = t("complaints_per_1000") ?? f.complaintsBaseline ?? COMPLAINTS_BASELINE_PER_1000;
   return [
     {
       label: "Units at 95% of target or more",
@@ -321,7 +331,7 @@ export function scaleConditions(f: ScaleFacts): ScaleCondition[] {
   ];
 }
 
-export function buildReadout(launch: Launch, today: string, minMarginPct = 0): Readout {
+export function buildReadout(launch: Launch, today: string, minMarginPct = 0, rules: ReadoutRules = {}): Readout {
   const daysRun = pilotDaysRun(launch, today);
   const rows = simulatePilot(launch, daysRun);
   const series = dailySeries(rows);
@@ -335,6 +345,7 @@ export function buildReadout(launch: Launch, today: string, minMarginPct = 0): R
     forecastUnits: launch.spec.forecastUnitsPerStorePerDay,
     marginPct: marginPct(launch.spec),
     minMarginPct,
+    complaintsBaseline: rules.complaintsBaseline,
   });
   const { recommendation, why } = recommend(conditions, stop);
   const durationDays = pd?.durationDays ?? 14;
@@ -352,6 +363,7 @@ export function buildReadout(launch: Launch, today: string, minMarginPct = 0): R
     recommendation,
     why,
     source: PILOT_SOURCE,
+    stockCoverDays: rules.stockCoverDays ?? 60,
   };
 }
 

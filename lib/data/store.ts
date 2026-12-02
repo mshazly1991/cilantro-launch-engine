@@ -15,9 +15,17 @@ import type {
   QuarterLimits,
   Role,
   Spec,
+  SpotCheck,
   Store,
   User,
 } from "@/lib/types";
+import { canObject, canResolveDeadlock, TASTE_LABEL } from "@/lib/rules/gates";
+import { canMarkUrgent, canRecordTests } from "@/lib/rules/permissions";
+import { pilotDaysRun } from "@/lib/rules/pilot";
+import { deadlockDue, reminderDue, DEADLOCK_HOURS } from "@/lib/rules/schedule";
+import { suggestControlStores } from "@/lib/rules/controls";
+import { canEditRule, RULES, ruleValue, type RuleKey } from "@/lib/rules/rulebook";
+import { AGENT_LABEL, agentLevel, canSpotCheck, LEVEL_LABEL, monthlySample } from "@/lib/rules/spotcheck";
 import { canOverrideCapacity, capacitySignature, DEFAULT_MAX_PREP_SECONDS, runCapacityCheck } from "@/lib/rules/capacity";
 import { canCompleteCloseOut, canConfirmEarlyStop, canPublish, closeOutTasks, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
 import { canCreateLaunch, canManageUsers } from "@/lib/rules/permissions";
@@ -59,6 +67,7 @@ interface Db {
   users: User[];
   limits: Limits;
   audit: AuditEvent[];
+  spotChecks?: SpotCheck[];
 }
 
 type SeedLaunch = Omit<Launch, "tier" | "tierReasons" | "version" | "createdAt" | "updatedAt">;
@@ -468,6 +477,7 @@ function gateCtx(d: Db, launch: Launch): GateContext {
     maxLivePilotsPerArea: d.limits.quarter.maxLivePilotsPerArea,
     today: todayIso(),
     menuSlots: d.limits.quarter.menuSlots,
+    noticeWorkingDays: ruleValue(d.limits.quarter, "noticeWorkingDays"),
   };
 }
 
@@ -512,6 +522,7 @@ export function proposeGate(launchId: string, user: User, gate: GateId, proposal
   st.proposal = proposal;
   st.proposalReason = reason?.trim();
   st.decidedAt = undefined;
+  st.escalatedAt = undefined;
   const seats = requiredSeats(gate, launch.tier);
   d.audit.push(
     event({
@@ -638,6 +649,11 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
       launch.memo = undefined;
       launch.pilotClockOffsetDays = undefined;
       launch.published = undefined;
+      launch.pilotReminders = undefined;
+      launch.urgent = undefined;
+      // The recipe will change, so the new version is tasted and tested again.
+      launch.tasteTest = undefined;
+      launch.customerTest = undefined;
       if (launch.pilotDesign) launch.pilotDesign.startDate = "";
     }
     d.audit.push(
@@ -753,7 +769,7 @@ export function publishProduct(launchId: string, user: User) {
 export function confirmEarlyStop(launchId: string, user: User, reason: string) {
   const d = db();
   const launch = findLaunch(d, launchId);
-  const readout = buildReadout(launch, todayIso(), minMargin(d, launch));
+  const readout = readoutFor(d, launch);
   const allowed = canConfirmEarlyStop(user, launch, readout);
   if (!allowed.ok) throw new Error(allowed.why);
   if (reason.trim().length < 10) throw new Error("Give a reason of at least 10 characters.");
@@ -789,6 +805,255 @@ export function setUserRole(admin: User, userId: string, role: Role) {
   const before = u.role;
   u.role = role;
   d.audit.push(event({ actor: `user:${admin.id}`, action: "Changed a role", details: `${u.name}: ${before} → ${role}` }));
+  save(d);
+}
+
+// ---------- council meetings and deadlocks (T32, T33) ----------
+
+const namesFor = (d: Db, roles: Role[]) => d.users.filter((u) => roles.includes(u.role)).map((u) => u.name);
+
+/** A seat objects to the written round: it becomes a 30-minute council meeting and the others are told. */
+export function objectAtGate(launchId: string, user: User, gate: GateId, reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canObject(user, launch, gate);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const why = reason.trim();
+  if (why.length < 10) throw new Error("Say what you object to, in at least 10 characters.");
+  const st = launch.gates[gate];
+  st.meeting = { round: st.round, userId: user.id, role: user.role, reason: why, at: nowIso() };
+  const base = { launchId, recordVersion: launch.version };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Objected at ${gateLabel(gate)}: council meeting needed`,
+      details: `Round ${st.round}. The written round becomes a 30-minute council meeting. If there is no decision in ${DEADLOCK_HOURS} hours, it goes to the CEO.`,
+      reason: why,
+      ...base,
+    }),
+  );
+  const others = requiredSeats(gate, launch.tier).filter((r) => r !== user.role);
+  const owner = d.users.find((u) => u.id === launch.ownerId)?.name;
+  d.audit.push(
+    event({
+      actor: "system",
+      action: "Council notified of a meeting",
+      details: `${user.name} objected to ${launch.name} at ${gateLabel(gate)}. Sent to: ${[...namesFor(d, others), ...(owner ? [owner] : [])].join(", ")}.`,
+      ...base,
+    }),
+  );
+  save(d);
+}
+
+/** The CEO decides a deadlocked meeting. Approve clears the council seats (never Quality's); Reject returns it to the owner. */
+export function resolveDeadlock(launchId: string, user: User, gate: GateId, decision: "approve" | "reject", reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canResolveDeadlock(user, launch, gate);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const why = reason.trim();
+  if (why.length < 10) throw new Error("Give a reason of at least 10 characters.");
+  const st = launch.gates[gate];
+  st.ceoResolution = { round: st.round, userId: user.id, decision, reason: why, at: nowIso() };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Decided the deadlock at ${gateLabel(gate)}: ${decision === "approve" ? "APPROVE" : "REJECT"}`,
+      launchId,
+      recordVersion: launch.version,
+      details: decision === "approve" ? "Clears the council seats. Quality's food-safety decision still stands on its own." : "The submission goes back to the Launch Owner.",
+      reason: why,
+    }),
+  );
+  if (decision === "reject") {
+    st.status = "not_started";
+  } else {
+    settleGate(d, launch, gate);
+  }
+  save(d);
+}
+
+/** Demo only: let 48 hours pass on an open council meeting, so the escalation can be shown. Logged. */
+export function demoPassMeetingTime(launchId: string, user: User, gate: GateId) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  if (user.role !== "experiment_lead" && user.role !== "ceo") throw new Error("Only the Experiment Lead or the CEO moves the demo clock.");
+  const st = launch.gates[gate];
+  if (!st.meeting || st.meeting.round !== st.round || st.status !== "in_review") throw new Error("There is no open council meeting.");
+  st.meeting.at = new Date(Date.parse(st.meeting.at) - DEADLOCK_HOURS * 3_600_000).toISOString();
+  d.audit.push(
+    event({ actor: `user:${user.id}`, action: `Demo: ${DEADLOCK_HOURS} hours passed on the council meeting`, launchId, recordVersion: launch.version, details: gateLabel(gate) }),
+  );
+  save(d);
+  runTimers();
+}
+
+/**
+ * Timed jobs, run on every page load: deadlock escalation after 48 hours (T33) and the Pilot Analyst's
+ * reminders 3, 2 and 1 days before a pilot ends (T38). Each is logged once.
+ */
+export function runTimers(now = nowIso()) {
+  const d = db();
+  let changed = false;
+  for (const launch of d.launches) {
+    for (const st of Object.values(launch.gates ?? {})) {
+      if (!deadlockDue(st, now)) continue;
+      st.escalatedAt = now;
+      st.status = "waiting_exception";
+      const objector = d.users.find((u) => u.id === st.meeting?.userId)?.name ?? "A council member";
+      d.audit.push(
+        event({
+          actor: "system",
+          action: `${gateLabel(st.gate)} deadlock escalated to the CEO`,
+          launchId: launch.id,
+          recordVersion: launch.version,
+          details: `No decision ${DEADLOCK_HOURS} hours after ${objector}'s objection. Sent to: ${namesFor(d, ["ceo"]).join(", ")}.`,
+        }),
+      );
+      changed = true;
+    }
+    const daysRun = pilotDaysRun(launch, todayIso());
+    const left = reminderDue(launch, daysRun);
+    if (left !== undefined) {
+      launch.pilotReminders = [...(launch.pilotReminders ?? []), { daysLeft: left, at: now }];
+      const owner = d.users.find((u) => u.id === launch.ownerId)?.name ?? "the Launch Owner";
+      d.audit.push(
+        event({
+          actor: "agent:readout",
+          action: `Reminder: pilot ends in ${left} day${left === 1 ? "" : "s"}`,
+          launchId: launch.id,
+          recordVersion: launch.version,
+          details: `Sent to ${owner}. Day ${daysRun} of ${launch.pilotDesign?.durationDays ?? 14}. Ask for the decision memo and book the Gate 3 decision.`,
+        }),
+      );
+      changed = true;
+    }
+  }
+  if (changed) save(d);
+}
+
+// ---------- taste and customer tests, urgency, control stores ----------
+
+export function recordTasteTest(launchId: string, user: User, result: "good" | "rework" | "reject", note: string) {
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canRecordTests(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (result !== "good" && note.trim().length < 10) throw new Error("Say what the Tasting Team asked for, in at least 10 characters.");
+  return applyChange(launchId, user, "Recorded the taste test", (l) => {
+    l.tasteTest = { result, note: note.trim(), date: todayIso(), recordedBy: user.id };
+    return `Tasting Team: ${TASTE_LABEL[result]}${note.trim() ? `. ${note.trim()}` : ""}`;
+  }, {});
+}
+
+export function recordCustomerTest(launchId: string, user: User, score: number, people: number, note: string) {
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canRecordTests(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (!(score >= 0 && score <= 10)) throw new Error("The score is out of 10.");
+  if (!Number.isInteger(people) || people < 1) throw new Error("Say how many customers took part.");
+  return applyChange(launchId, user, "Recorded the customer test", (l) => {
+    l.customerTest = { score, people, note: note.trim(), date: todayIso(), recordedBy: user.id };
+    return `${score} out of 10 from ${people} customers (CRM)${note.trim() ? `. ${note.trim()}` : ""}`;
+  }, {});
+}
+
+export function markUrgent(launchId: string, user: User, reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canMarkUrgent(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const why = reason.trim();
+  if (why.length < 10) throw new Error("Give a reason of at least 10 characters.");
+  launch.urgent = { userId: user.id, reason: why, at: nowIso() };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Marked Urgent: shorter store notice",
+      launchId,
+      recordVersion: launch.version,
+      details: `Go-live may come sooner than ${ruleValue(d.limits.quarter, "noticeWorkingDays")} working days after Gate 1.`,
+      reason: why,
+    }),
+  );
+  if (launch.gates.G2.status === "in_review") settleGate(d, launch, "G2");
+  save(d);
+}
+
+/** Pilot Analyst (level 1): matched control stores for the current test stores. A person applies them. */
+export function getControlSuggestion(launchId: string): string[] {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  return suggestControlStores(launch.pilotDesign?.testStoreIds ?? [], d.stores, d.launches.filter((l) => l.id !== launchId));
+}
+
+// ---------- Rules page ----------
+
+export function updateRule(user: User, key: RuleKey, value: number) {
+  const d = db();
+  const allowed = canEditRule(user, key);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const def = RULES.find((r) => r.key === key)!;
+  if (!Number.isFinite(value) || value < def.min || value > def.max) throw new Error(`${def.label}: choose ${def.min} to ${def.max}.`);
+  const before = ruleValue(d.limits.quarter, key);
+  if (before === value) return;
+  d.limits.quarter[key] = value;
+  d.audit.push(event({ actor: `user:${user.id}`, action: "Changed a rule", details: `${def.label}: ${before} → ${value} ${def.unit}` }));
+  if (key === "maxPrepSeconds") for (const l of d.launches) refreshCapacity(d, l);
+  save(d);
+}
+
+// ---------- monthly spot-check ----------
+
+export function getSpotCheck(month = todayIso().slice(0, 7)) {
+  const d = db();
+  const checks = d.spotChecks ?? [];
+  const outputs = d.audit.filter((e) => e.actor.startsWith("agent:") && e.at.slice(0, 7) === month).length;
+  return {
+    month,
+    outputs,
+    sample: monthlySample(d.audit, month),
+    checks: checks.filter((c) => c.month === month),
+    agents: Object.keys(AGENT_LABEL).map((a) => ({ agent: a, label: AGENT_LABEL[a], level: agentLevel(a, checks) })),
+  };
+}
+
+export function recordSpotCheck(user: User, eventId: string, verdict: "correct" | "error", note: string) {
+  const d = db();
+  const allowed = canSpotCheck(user);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const month = todayIso().slice(0, 7);
+  const e = monthlySample(d.audit, month).find((x) => x.id === eventId);
+  if (!e) throw new Error("That output isn't in this month's sample.");
+  d.spotChecks ??= [];
+  if (d.spotChecks.some((c) => c.eventId === eventId)) throw new Error("Already checked.");
+  const why = note.trim();
+  if (verdict === "error" && why.length < 10) throw new Error("Say what was wrong, in at least 10 characters.");
+  const agent = e.actor.slice(6);
+  const before = agentLevel(agent, d.spotChecks);
+  d.spotChecks.push({ id: newId("sc"), month, eventId, agent, verdict, note: why, userId: user.id, at: nowIso() });
+  const after = agentLevel(agent, d.spotChecks);
+  const label = AGENT_LABEL[agent] ?? agent;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Spot-check: ${verdict === "correct" ? "correct" : "error found"}`,
+      launchId: e.launchId,
+      details: `${label}: "${e.action}"`,
+      reason: why || undefined,
+    }),
+  );
+  if (verdict === "error") {
+    d.audit.push(
+      event({
+        actor: "system",
+        action: after < before ? `Autonomy lowered: ${label}` : `Autonomy unchanged: ${label}`,
+        details: after < before ? `${LEVEL_LABEL[before]} → ${LEVEL_LABEL[after]}` : `Already at ${LEVEL_LABEL[after]}, the lowest. Flagged for the CEO.`,
+      }),
+    );
+  }
   save(d);
 }
 
@@ -947,17 +1212,29 @@ export function editPack(launchId: string, user: User, team: PackTeam, content: 
 }
 
 /** Launch Owner or the team asks the agent for a new draft; the team's note is passed to the agent. */
-export async function redraftPack(launchId: string, user: User, team: PackTeam) {
+export async function redraftPack(launchId: string, user: User, team: PackTeam, confirmOverwrite = false) {
   const d = db();
   const launch = d.launches.find((l) => l.id === launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
-  const allowed = canRedraftPack(user, launch, team);
+  const allowed = canRedraftPack(user, launch, team, confirmOverwrite);
   if (!allowed.ok) throw new Error(allowed.why);
+  const wasApproved = launch.packs?.[team]?.status === "approved" && launch.packs[team]?.recordVersion === launch.version;
   const note = launch.packs?.[team]?.status === "changes_requested" ? launch.packs[team]?.note : undefined;
   const version = launch.version;
   const draft = await draftPack(team, briefFacts(d, launch), note);
   if (launch.version !== version) throw new Error("The record changed while the agent was drafting. Try again.");
   storeDraft(d, launch, team, draft, `Redrafted (asked by ${user.name})`, note);
+  if (wasApproved) {
+    d.audit.push(
+      event({
+        actor: `user:${user.id}`,
+        action: `Overwrote the approved ${PACK_TEAM_LABEL[team]} pack`,
+        launchId,
+        recordVersion: launch.version,
+        details: `The approval is reset. ${PACK_TEAM_LABEL[team]} reviews the new draft.`,
+      }),
+    );
+  }
   save(d);
 }
 
@@ -965,11 +1242,19 @@ export async function redraftPack(launchId: string, user: User, team: PackTeam) 
 
 const minMargin = (d: Db, launch: Launch) => d.limits.categories[launch.category].minMarginPct;
 
+/** The readout under today's rules: Finance's margin floor, Quality's complaints baseline, Supply's stock cover. */
+function readoutFor(d: Db, launch: Launch): Readout {
+  return buildReadout(launch, todayIso(), minMargin(d, launch), {
+    complaintsBaseline: ruleValue(d.limits.quarter, "complaintsBaselinePer1000"),
+    stockCoverDays: ruleValue(d.limits.quarter, "stockCoverDays"),
+  });
+}
+
 export function getReadout(launchId: string): Readout {
   const d = db();
   const launch = d.launches.find((l) => l.id === launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
-  return buildReadout(launch, todayIso(), minMargin(d, launch));
+  return readoutFor(d, launch);
 }
 
 /** Launch Owner or Experiment Lead asks the Pilot Readout agent for the Gate 3 memo. */
@@ -977,11 +1262,11 @@ export async function generateMemo(launchId: string, user: User) {
   const d = db();
   const launch = d.launches.find((l) => l.id === launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
-  const readout = buildReadout(launch, todayIso(), minMargin(d, launch));
+  const readout = readoutFor(d, launch);
   const allowed = canRequestMemo(user, launch, readout.daysRun);
   if (!allowed.ok) throw new Error(allowed.why);
   const draft = await draftMemo(launch, readout, d.stores);
-  if (buildReadout(launch, todayIso(), minMargin(d, launch)).daysRun !== readout.daysRun) throw new Error("The pilot moved on while the agent was writing. Try again.");
+  if (readoutFor(d, launch).daysRun !== readout.daysRun) throw new Error("The pilot moved on while the agent was writing. Try again.");
   launch.memo = {
     content: draft.content,
     source: draft.source,
@@ -1088,6 +1373,8 @@ export function createLaunch(user: User, input: NewLaunchInput): Launch {
 export function resetToSample(user: User) {
   const old = g.__launchDb?.audit ?? [];
   const fresh = fromSeed();
+  // Spot-check results are history too (they set agent autonomy), so they survive a reset.
+  fresh.spotChecks = g.__launchDb?.spotChecks;
   fresh.audit = [
     ...old,
     event({ actor: `user:${user.id}`, action: "Reset demo data", details: "Reloaded the sample launches. Earlier log entries are kept." }),

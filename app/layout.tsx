@@ -3,7 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import { ViewingAs } from "@/components/ViewingAs";
 import { getCurrentUser } from "@/lib/session";
-import { listUsers } from "@/lib/data/store";
+import { listUsers, runTimers } from "@/lib/data/store";
 import { ROLE_LABEL } from "@/lib/labels";
 
 export const metadata: Metadata = {
@@ -14,6 +14,8 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Timed jobs (48-hour deadlock escalation, pilot-end reminders) run on each page load; each fires once and is logged.
+  runTimers();
   const user = await getCurrentUser();
   const options = listUsers().map((u) => ({ id: u.id, label: `${u.name} · ${ROLE_LABEL[u.role]}` }));
   return (
@@ -36,8 +38,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/" className="hidden text-sm font-semibold hover:underline sm:inline">
                 Portfolio
               </Link>
-              <Link href="/limits" className="whitespace-nowrap text-sm font-semibold hover:underline">
-                Limits
+              <Link href="/rules" className="whitespace-nowrap text-sm font-semibold hover:underline">
+                Rules
+              </Link>
+              <Link href="/spot-check" className="whitespace-nowrap text-sm font-semibold hover:underline">
+                Spot-check
               </Link>
               <Link href="/audit" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Audit log

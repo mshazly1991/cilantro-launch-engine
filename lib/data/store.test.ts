@@ -113,6 +113,10 @@ describe("Gate 1 for Kretze Pretzels (Tier 2)", () => {
     expect(() => store.proposeGate("L-002", user("u-khadija"), "G2")).toThrow(/Published/);
     expect(() => store.publishProduct("L-002", user("u-khadija"))).toThrow(/Only IT/);
     store.publishProduct("L-002", user("u-it"));
+    // Gate 1 passed today, so the stores haven't had 5 working days' notice.
+    expect(() => store.proposeGate("L-002", user("u-khadija"), "G2")).toThrow(/Store notice/);
+    expect(() => store.markUrgent("L-002", user("u-khadija"), "short")).toThrow(/reason/);
+    store.markUrgent("L-002", user("u-khadija"), "Must launch before the Ramadan menu change");
     store.proposeGate("L-002", user("u-khadija"), "G2");
     store.decideGate("L-002", user("u-opex"), "G2", "approve", "");
     expect(store.getLaunch("L-002")!.stage).toBe("pilot");
@@ -284,9 +288,110 @@ describe("spec alignment (Must tests)", () => {
     store.setUserRole(admin, "u-marcom", "marcom");
   });
 
+  it("T26 (spot-check run here while agent outputs exist): Finance marks an error and the agent's level drops", () => {
+    const sc = store.getSpotCheck();
+    expect(sc.sample.length).toBeGreaterThan(0);
+    const first = sc.sample[0];
+    expect(() => store.recordSpotCheck(user("u-ceo"), first.id, "correct", "")).toThrow(/Finance and Quality/);
+    expect(() => store.recordSpotCheck(user("u-finance"), first.id, "error", "bad")).toThrow(/10 characters/);
+    const agent = first.actor.slice(6);
+    const before = sc.agents.find((a) => a.agent === agent)?.level ?? 1;
+    store.recordSpotCheck(user("u-finance"), first.id, "error", "Used last month's limits, not this month's");
+    const after = store.getSpotCheck().agents.find((a) => a.agent === agent)?.level ?? 1;
+    expect(after).toBe(Math.max(1, before - 1));
+    expect(() => store.recordSpotCheck(user("u-quality"), first.id, "correct", "")).toThrow(/Already/);
+  });
+
   it("T26: every audit entry carries the actor's role", () => {
     const log = store.listAudit();
     expect(log.find((e) => e.action === "Changed a role")?.role).toBe("admin");
     expect(log.find((e) => e.actor.startsWith("agent:"))?.role).toBe("agent");
+  });
+});
+
+describe("Should tests", () => {
+  beforeAll(() => store.resetToSample(user("u-ceo")));
+
+  it("W7/W8: Gate 1 needs a Good taste test and a customer test, recorded by the Launch Owner", () => {
+    store.mutateLaunch("L-002", user("u-khadija"), "Clear", (l) => ((l.tasteTest = undefined), "x"));
+    expect(() => store.proposeGate("L-002", user("u-khadija"), "G1")).toThrow(/Taste test passed/);
+    expect(() => store.recordTasteTest("L-002", user("u-marcom"), "good", "")).toThrow(/Launch Owner/);
+    expect(() => store.recordTasteTest("L-002", user("u-khadija"), "rework", "")).toThrow(/10 characters/);
+    store.recordTasteTest("L-002", user("u-khadija"), "good", "Crisp and well salted");
+    expect(store.getLaunch("L-002")!.tasteTest?.result).toBe("good");
+    expect(store.listAudit("L-002").some((e) => e.action === "Recorded the taste test")).toBe(true);
+  });
+
+  it("T32: a council member objects; the round becomes a meeting and the others are told", () => {
+    store.proposeGate("L-002", user("u-khadija"), "G1");
+    expect(() => store.objectAtGate("L-002", user("u-khadija"), "G1", "I object to my own launch")).toThrow();
+    store.objectAtGate("L-002", user("u-marcom"), "G1", "The name clashes with a competitor's product");
+    const g1 = store.getLaunch("L-002")!.gates!.G1;
+    expect(g1.meeting?.role).toBe("marcom");
+    expect(store.listAudit("L-002")[0].action).toBe("Council notified of a meeting");
+    expect(store.listAudit("L-002")[0].details).toMatch(/Ops Excellence Lead/);
+    expect(() => store.objectAtGate("L-002", user("u-opex"), "G1", "Second objection to the round")).toThrow(/already called/);
+  });
+
+  it("T33: no decision 48 hours after the objection goes to the CEO, who decides; Quality still signs off", () => {
+    expect(() => store.resolveDeadlock("L-002", user("u-ceo"), "G1", "approve", "Go ahead with the name")).toThrow(/no deadlock/);
+    expect(() => store.demoPassMeetingTime("L-002", user("u-khadija"), "G1")).toThrow(/Experiment Lead or the CEO/);
+    store.demoPassMeetingTime("L-002", user("u-exp"), "G1");
+    expect(store.getLaunch("L-002")!.gates!.G1.status).toBe("waiting_exception");
+    expect(store.listAudit("L-002").some((e) => /deadlock escalated to the CEO/.test(e.action))).toBe(true);
+    expect(() => store.resolveDeadlock("L-002", user("u-opex"), "G1", "approve", "Go ahead with the name")).toThrow(/Only the CEO/);
+    store.resolveDeadlock("L-002", user("u-ceo"), "G1", "approve", "Name checked with legal; go ahead");
+    expect(store.getLaunch("L-002")!.gates!.G1.status).toBe("in_review");
+    expect(() => store.decideGate("L-002", user("u-marcom"), "G1", "veto", "Still unhappy with the name")).toThrow(/CEO decided/);
+    store.decideGate("L-002", user("u-quality"), "G1", "approve", "");
+    expect(store.getLaunch("L-002")!.stage).toBe("prepare");
+  });
+
+  it("T15: re-running the agent over an approved pack asks first, then resets the approval", async () => {
+    await store.generatePacks("L-002", user("u-khadija"));
+    store.decidePack("L-002", user("u-marcom"), "marcom", "approve", "");
+    await expect(store.redraftPack("L-002", user("u-khadija"), "marcom")).rejects.toThrow(/Confirm to overwrite/);
+    await store.redraftPack("L-002", user("u-khadija"), "marcom", true);
+    expect(store.getLaunch("L-002")!.packs!.marcom!.status).toBe("draft");
+    expect(store.listAudit("L-002")[0].action).toMatch(/Overwrote the approved Marcom pack/);
+  });
+
+  it("T38: the Pilot Analyst reminds the owner 3, 2 and 1 days before the pilot ends, once each", () => {
+    const approvers = { marcom: "u-marcom", training: "u-training", it_erp: "u-it", quality: "u-quality", supply: "u-supply" } as const;
+    for (const [team, id] of Object.entries(approvers)) store.decidePack("L-002", user(id), team as keyof typeof approvers, "approve", "");
+    store.publishProduct("L-002", user("u-it"));
+    store.markUrgent("L-002", user("u-khadija"), "Test-only: start the pilot now");
+    store.proposeGate("L-002", user("u-khadija"), "G2");
+    store.decideGate("L-002", user("u-opex"), "G2", "approve", "");
+    expect(store.getLaunch("L-002")!.stage).toBe("pilot");
+    store.advancePilotClock("L-002", user("u-exp"), 11);
+    store.runTimers();
+    store.runTimers();
+    expect(store.getLaunch("L-002")!.pilotReminders?.map((r) => r.daysLeft)).toEqual([3]);
+    store.advancePilotClock("L-002", user("u-exp"), 1);
+    store.runTimers();
+    expect(store.getLaunch("L-002")!.pilotReminders?.map((r) => r.daysLeft)).toEqual([3, 2]);
+    const r = store.listAudit("L-002").find((e) => e.action.startsWith("Reminder"))!;
+    expect(r.actor).toBe("agent:readout");
+    expect(r.details).toMatch(/Sent to Khadija/);
+  });
+
+  it("W9: the Pilot Analyst suggests matched control stores, never ones in a live pilot", () => {
+    // Two pilots are live (L-001 in areas 1–2, L-002 in areas 3–4), so only one free store is left.
+    const s = store.getControlSuggestion("L-004");
+    expect(s).toEqual(["S10"]);
+    const live = store.listLaunches().filter((l) => l.stage === "pilot" && l.id !== "L-004");
+    const busy = live.flatMap((l) => [...l.pilotDesign!.testStoreIds, ...l.pilotDesign!.controlStoreIds]);
+    expect(s.some((id) => busy.includes(id))).toBe(false);
+  });
+
+  it("Rules page: the owning team changes its rule; it's logged and applied", () => {
+    expect(() => store.updateRule(user("u-ceo"), "maxPrepSeconds", 130)).toThrow(/owns/);
+    expect(() => store.updateRule(user("u-opex"), "maxPrepSeconds", 5)).toThrow(/choose/);
+    store.updateRule(user("u-opex"), "maxPrepSeconds", 130);
+    expect(store.getLaunch("L-007")!.capacityCheck!.items[0].ok).toBe(true);
+    expect(store.listAudit().find((e) => e.action === "Changed a rule")?.details).toMatch(/90 → 130 seconds/);
+    store.updateRule(user("u-quality"), "complaintsBaselinePer1000", 2);
+    expect(store.getReadout("L-001").conditions[4].detail).toMatch(/against (2|\d)/);
   });
 });

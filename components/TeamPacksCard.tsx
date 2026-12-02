@@ -125,6 +125,22 @@ function PackItem({ launch, team, user }: { launch: Launch; team: PackTeam; user
             </form>
           )}
 
+          {/* T15: re-running the agent over an approved pack asks first; the approval resets. */}
+          {state === "approved" && canRedraftPack(user, launch, team, true).ok && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-xs font-semibold text-muted">Ask the agent again</summary>
+              <form action={redraftPackAction.bind(null, launch.id, team)} className="mt-2 space-y-2">
+                <label className="flex items-start gap-2 text-xs">
+                  <input type="checkbox" name="confirmOverwrite" required className="mt-0.5" />
+                  <span>Overwrite the approved pack. {PACK_TEAM_LABEL[team]}&rsquo;s approval resets and they review the new draft.</span>
+                </label>
+                <PendingButton className={ghostButtonClass} pending="The agent is redrafting…">
+                  Overwrite with a new draft
+                </PendingButton>
+              </form>
+            </details>
+          )}
+
           {!decide.ok && state === "draft" && (
             <p className="text-xs text-muted">
               {mine ? decide.why : `Only ${PACK_TEAM_LABEL[team]} approves this pack. The agent and the Launch Owner never do.`}

@@ -182,6 +182,12 @@ export interface GateState {
   proposalReason?: string;
   approvals: Approval[];
   decidedAt?: string;
+  /** A seat objected to the written round: it becomes a 30-minute council meeting. Others are notified. */
+  meeting?: { round: number; userId: string; role: Role; reason: string; at: string };
+  /** No decision 48 hours after the objection: escalated to the CEO. */
+  escalatedAt?: string;
+  /** The CEO's call on a deadlock. Clears every seat except Quality, whose food-safety say stays absolute. */
+  ceoResolution?: { round: number; userId: string; decision: "approve" | "reject"; reason: string; at: string };
 }
 
 /** The teams that get a pack from the Brief agent before Go-live. Each is approved by a person in that team. */
@@ -253,6 +259,14 @@ export interface Launch {
   /** IT confirmed the product is set up on POS and the app for the pilot stores. */
   published?: { userId: string; at: string; channels: string[] };
   closeOut?: CloseOutTask[];
+  /** W7: Tasting Team result, recorded by the Launch Owner. */
+  tasteTest?: { result: "good" | "rework" | "reject"; note: string; date: string; recordedBy: string };
+  /** W8: customer test (CRM), recorded by the Launch Owner. Score out of 10. */
+  customerTest?: { score: number; people: number; note: string; date: string; recordedBy: string };
+  /** Go-live earlier than the stores' notice period. Launch Owner, with a reason; logged. */
+  urgent?: { userId: string; reason: string; at: string };
+  /** W18: reminders the Pilot Analyst sent the Launch Owner (days left). */
+  pilotReminders?: { daysLeft: number; at: string }[];
   version: number;
   /** The record (recipe, price) freezes at Gate 1. Iterate reopens it. */
   lockedAt?: string;
@@ -274,6 +288,24 @@ export interface QuarterLimits {
   maxLivePilotsPerArea: number;
   /** Ops Excellence: most extra prep time one item may add. */
   maxPrepSeconds?: number;
+  /** IT: working days between Gate 1 and the pilot start, so stores get notice. */
+  noticeWorkingDays?: number;
+  /** Supply Chain: days of stock the rollout order covers. */
+  stockCoverDays?: number;
+  /** Quality: complaints per 1,000 units a product may not go above to scale. */
+  complaintsBaselinePer1000?: number;
+}
+
+/** Monthly spot-check: Finance or Quality marks a sampled agent output. An error lowers that agent's autonomy. */
+export interface SpotCheck {
+  id: string;
+  month: string;
+  eventId: string;
+  agent: string;
+  verdict: "correct" | "error";
+  note: string;
+  userId: string;
+  at: string;
 }
 
 export interface Limits {

@@ -1,5 +1,20 @@
 # Changelog
 
+## Spec alignment – Should tests (2026-12-02)
+
+- **T32 objection → meeting:** any seat in a written council round can object with a reason. The gate shows "Council meeting called (30 minutes)" and the other seats and the owner are notified (logged).
+- **T33 deadlock → CEO:** 48 hours after the objection with no decision, the gate goes to the CEO ("With the CEO"). The CEO approves (clears the council seats; Quality's sign-off still needed) or sends it back. A logged demo button lets the Experiment Lead or CEO pass the 48 hours.
+- **T38 reminders:** the Pilot Analyst reminds the Launch Owner 3, 2 and 1 days before the pilot ends, once each, logged and shown on the readout.
+- **T15:** re-running the Brief agent over an approved pack needs a confirm tick; the team's approval resets and the overwrite is logged.
+- **Store notice:** Gate 2 needs 5 working days (Sunday to Thursday) after Gate 1, unless the Launch Owner marks it Urgent with a reason. New Store Notice card.
+- **Taste and customer tests (W7, W8):** recorded by the Launch Owner in Design; Gate 1 needs a Good taste result and a customer score. Iterate clears both.
+- **Control stores (W9):** the Pilot Analyst suggests matched control stores; "Use these control stores" applies them, logged.
+- **Rules page** (replaces Limits): every rule with its owner; only the owner edits it, every change logged. Quality owns the complaints baseline used by the Scale rule; Supply Chain owns stock cover used in the rollout plan; IT owns the notice period.
+- **Monthly spot-check page:** Finance and Quality mark sampled agent outputs Correct or Error. An error lowers that agent's autonomy level by one (shown, logged). Limiting what a lowered agent does on its own comes in milestone 8.
+- Timed jobs (deadlock, reminders) run on each page load.
+- 114 tests passing (17 new). Type check and production build clean. In the browser: objection → meeting → 48 hours → CEO approve → Quality approve on Kretze Pretzels; Store Notice; Rules page as Ops Excellence; spot-check as Finance; no sideways scroll on a phone.
+- Still open: the Tier 2 24-hour written-approval window is not enforced; a lowered autonomy level is recorded but not yet enforced (milestone 8); the quarterly launch budget is not checked automatically.
+
 ## Spec alignment – Must tests (2026-12-02)
 
 Checked against "Agentic Workflow Spec & Test Script" and closed the Must gaps:

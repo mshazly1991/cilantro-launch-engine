@@ -1,4 +1,8 @@
-import { addThreshold, removeThreshold, savePilotSetup } from "@/app/actions";
+import { addThreshold, removeThreshold, savePilotSetup, useSuggestedControlsAction } from "@/app/actions";
+import { getControlSuggestion } from "@/lib/data/store";
+import { CONTROL_RULE } from "@/lib/rules/controls";
+
+const sameStores = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 import { pilotDesignAccess, thresholdsLocked } from "@/lib/rules/gates";
 import { METRIC_LABEL } from "@/lib/labels";
 import type { Launch, Store, ThresholdMetric, User } from "@/lib/types";
@@ -24,6 +28,7 @@ export function PilotDesignCard({ launch, user, stores }: { launch: Launch; user
   const needsReason = access === "edit_with_reason";
   const locked = thresholdsLocked(launch);
   const name = (id: string) => stores.find((s) => s.id === id)?.name ?? id;
+  const suggestion = access === "edit" ? getControlSuggestion(launch.id) : [];
 
   return (
     <Card>
@@ -84,6 +89,21 @@ export function PilotDesignCard({ launch, user, stores }: { launch: Launch; user
             </div>
           )}
         </form>
+      )}
+
+      {access === "edit" && suggestion.length > 0 && !sameStores(suggestion, pd?.controlStoreIds ?? []) && (
+        <div className="mt-6 rounded-xl bg-butter p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold">Suggestion</span>
+            <b>Pilot Analyst suggests control stores: {suggestion.map(name).join(", ")}</b>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Rule: {CONTROL_RULE}.{suggestion.length < (pd?.testStoreIds.length ?? 0) && " Not enough free stores for one per test store."}
+          </p>
+          <form action={useSuggestedControlsAction.bind(null, launch.id)} className="mt-2">
+            <button className={ghostButtonClass}>Use these control stores</button>
+          </form>
+        </div>
       )}
 
       {editable ? (

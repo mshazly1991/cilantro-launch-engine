@@ -21,6 +21,7 @@ import { bomCostEgp } from "@/lib/rules/cost";
 import { PACK_TEAM_LABEL, PACK_TEAMS, packsWaiting } from "@/lib/rules/packs";
 import { CASE_AGAINST_HEADING, EARLY_CALL_DAY, pilotDaysRun } from "@/lib/rules/pilot";
 import { daysLive, menuSlots, nextCheckpoint } from "@/lib/rules/portfolio";
+import { DEFAULT_NOTICE_WORKING_DAYS, earliestPilotStart, noticeOk } from "@/lib/rules/schedule";
 
 export const GATES: GateId[] = ["G0", "G1", "G2", "G3", "G4"];
 
@@ -98,7 +99,11 @@ export interface GateContext {
   today: string;
   /** New-item menu slots this quarter (one in, one out). */
   menuSlots: number;
+  /** IT's rule: working days of store notice between Gate 1 and the pilot start. */
+  noticeWorkingDays?: number;
 }
+
+export const TASTE_LABEL = { good: "Good", rework: "Rework", reject: "Reject" } as const;
 
 export function pilotDesignProblems(pd: PilotDesign | undefined): string[] {
   if (!pd) return ["No pilot design yet"];
@@ -154,6 +159,20 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
         detail: cap === "pass" ? "Passes" : cap === "overridden" ? "Blocked, overridden by Ops Excellence" : "Blocked",
       },
       {
+        label: "Taste test passed",
+        ok: launch.tasteTest?.result === "good",
+        detail: launch.tasteTest
+          ? `${TASTE_LABEL[launch.tasteTest.result]} on ${launch.tasteTest.date}${launch.tasteTest.result === "good" ? "" : ". Needs a Good result"}`
+          : "Record the Tasting Team's result",
+      },
+      {
+        label: "Customer test recorded",
+        ok: Boolean(launch.customerTest),
+        detail: launch.customerTest
+          ? `${launch.customerTest.score} out of 10 from ${launch.customerTest.people} customers`
+          : "Record the customer test score",
+      },
+      {
         label: "Demand forecast",
         ok: spec.forecastUnitsPerStorePerDay > 0,
         detail: spec.forecastUnitsPerStorePerDay > 0 ? `${spec.forecastUnitsPerStorePerDay} units per store per day` : "Missing",
@@ -193,6 +212,7 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
         ok: Boolean(launch.published),
         detail: launch.published ? `IT set it up on ${launch.published.channels.join(", ")} for the pilot stores` : "IT publishes it after approving the IT pack",
       },
+      noticeCheck(launch, ctx),
       {
         label: "No overlapping pilot",
         ok: clashes.length === 0,
@@ -249,6 +269,24 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
   return [];
 }
 
+/** Stores get N working days' notice after Gate 1, unless the owner marked the launch Urgent with a reason. */
+function noticeCheck(launch: Launch, ctx: GateContext): CheckItem {
+  const days = ctx.noticeWorkingDays ?? DEFAULT_NOTICE_WORKING_DAYS;
+  const earliest = earliestPilotStart(launch, days);
+  const ok = noticeOk(launch, ctx.today, days);
+  return {
+    label: `Store notice (${days} working days)`,
+    ok,
+    detail: launch.urgent
+      ? `Marked Urgent: ${launch.urgent.reason}`
+      : !earliest
+        ? "Starts counting at Gate 1"
+        : ok
+          ? `Stores told in time. The pilot could start from ${earliest}`
+          : `The pilot can start from ${earliest}, or mark it Urgent with a reason`,
+  };
+}
+
 /** One in, one out: Scale needs a free menu slot. Only blocks when the proposal is SCALE. */
 function slotCheck(launch: Launch, ctx: GateContext): CheckItem {
   const slots = menuSlots(ctx.others, ctx.menuSlots);
@@ -299,12 +337,39 @@ export function evaluateGate(state: GateState, seats: Role[], checksOk: boolean)
   if (state.status === "not_started" || state.status === "passed") return state.status;
   const live = roundApprovals(state).filter((a) => !a.overruledBy);
   if (live.some((a) => a.decision === "veto" && FINAL_VETO_ROLES.includes(a.role))) return "vetoed";
-  if (live.some((a) => a.decision === "veto")) return "waiting_exception";
+  // A CEO deadlock decision clears the council seats, but never Quality's: food safety stays Quality's call.
+  const ceo = state.ceoResolution?.round === state.round && state.ceoResolution.decision === "approve";
+  if (!ceo && live.some((a) => a.decision === "veto")) return "waiting_exception";
   const allClear = seats.every((r) => {
     const s = seatStatus(state, r).status;
-    return s === "approved" || s === "overruled";
+    return s === "approved" || s === "overruled" || (ceo && r !== "quality");
   });
-  return allClear && checksOk ? "passed" : "in_review";
+  if (allClear && checksOk) return "passed";
+  // Deadlocked council meeting: waits for the CEO (the council can still settle it meanwhile).
+  if (!ceo && state.escalatedAt && state.meeting?.round === state.round) return "waiting_exception";
+  return "in_review";
+}
+
+/** T32: in a written council round (two or more seats), a seat can object; the gate becomes a council meeting. */
+export function canObject(user: User, launch: Launch, gate: GateId): Allowed {
+  const allowed = canDecide(user, launch, gate);
+  if (!allowed.ok) return allowed;
+  const state = launch.gates![gate];
+  if (state.status !== "in_review") return { ok: false, why: "Only an open written round can turn into a meeting." };
+  if (requiredSeats(gate, launch.tier).length < 2) return { ok: false, why: "A single-seat gate has no council to meet." };
+  if (state.meeting?.round === state.round) return { ok: false, why: "A council meeting is already called for this round." };
+  return { ok: true };
+}
+
+/** T33: after 48 hours of deadlock the CEO decides. */
+export function canResolveDeadlock(user: User, launch: Launch, gate: GateId): Allowed {
+  if (user.role !== "ceo") return { ok: false, why: "Only the CEO decides a deadlock." };
+  const state = launch.gates?.[gate];
+  if (!state?.escalatedAt || state.meeting?.round !== state.round || state.status !== "waiting_exception") {
+    return { ok: false, why: "There is no deadlock waiting for the CEO." };
+  }
+  if (state.ceoResolution?.round === state.round) return { ok: false, why: "Already decided." };
+  return { ok: true };
 }
 
 export interface Allowed {
@@ -336,6 +401,9 @@ export function canDecide(user: User, launch: Launch, gate: GateId): Allowed {
   }
   if (roundApprovals(state).some((a) => a.userId === user.id || a.role === user.role)) {
     return { ok: false, why: "Your seat has already decided in this round." };
+  }
+  if (state.ceoResolution?.round === state.round && user.role !== "quality") {
+    return { ok: false, why: "The CEO decided this deadlock. Only Quality's food-safety sign-off is still open." };
   }
   return { ok: true };
 }

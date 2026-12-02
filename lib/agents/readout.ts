@@ -78,7 +78,8 @@ export function templateMemo(launch: Launch, readout: Readout, stores: Store[], 
   const stop = readout.stop;
   const plan = rolloutPlan(stores, readout.metrics);
   const order = launch.spec.ingredients;
-  const coverUnits = Math.round(readout.metrics.units_per_store_day * stores.length * STOCK_COVER_DAYS);
+  const cover = readout.stockCoverDays ?? STOCK_COVER_DAYS;
+  const coverUnits = Math.round(readout.metrics.units_per_store_day * stores.length * cover);
 
   const next =
     readout.recommendation === "scale"
@@ -86,7 +87,7 @@ export function templateMemo(launch: Launch, readout: Readout, stores: Store[], 
           `## Rollout and Stock Plan`,
           `- One area a week, areas 1 → 5. Ops Excellence confirms each area before the next.`,
           ...plan.map((p) => `- Week ${p.week}: area ${p.area}, ${p.stores} stores, about ${p.weeklyUnits} units a week`),
-          `- Launch stock for ${STOCK_COVER_DAYS} days' cover: about **${coverUnits} units** (${readout.metrics.units_per_store_day} per store per day × ${stores.length} stores). Supply Chain approves the order.`,
+          `- Launch stock for ${cover} days' cover: about **${coverUnits} units** (${readout.metrics.units_per_store_day} per store per day × ${stores.length} stores). Supply Chain approves the order.`,
           ...(order.length
             ? [`- Stock per 100 units: ${order.map((i) => `${Math.round(i.qty * 100 * 100) / 100} ${i.unit} ${i.name}`).join(", ")}`]
             : []),
