@@ -10,6 +10,9 @@ import { METRIC_LABEL } from "@/lib/labels";
 import { aiConnected, askClaude, describeError } from "@/lib/agents/claude";
 import { CASE_AGAINST_HEADING, rolloutPlan, type Readout, type ThresholdResult } from "@/lib/rules/pilot";
 
+/** Launch stock cover set by Supply Chain. */
+export const STOCK_COVER_DAYS = 60;
+
 export interface MemoDraft {
   content: string;
   source: "ai" | "template";
@@ -75,6 +78,7 @@ export function templateMemo(launch: Launch, readout: Readout, stores: Store[], 
   const stop = readout.stop;
   const plan = rolloutPlan(stores, readout.metrics);
   const order = launch.spec.ingredients;
+  const coverUnits = Math.round(readout.metrics.units_per_store_day * stores.length * STOCK_COVER_DAYS);
 
   const next =
     readout.recommendation === "scale"
@@ -82,6 +86,7 @@ export function templateMemo(launch: Launch, readout: Readout, stores: Store[], 
           `## Rollout and Stock Plan`,
           `- One area a week, areas 1 → 5. Ops Excellence confirms each area before the next.`,
           ...plan.map((p) => `- Week ${p.week}: area ${p.area}, ${p.stores} stores, about ${p.weeklyUnits} units a week`),
+          `- Launch stock for ${STOCK_COVER_DAYS} days' cover: about **${coverUnits} units** (${readout.metrics.units_per_store_day} per store per day × ${stores.length} stores). Supply Chain approves the order.`,
           ...(order.length
             ? [`- Stock per 100 units: ${order.map((i) => `${Math.round(i.qty * 100 * 100) / 100} ${i.unit} ${i.name}`).join(", ")}`]
             : []),
@@ -89,10 +94,19 @@ export function templateMemo(launch: Launch, readout: Readout, stores: Store[], 
       : readout.recommendation === "iterate"
         ? [
             `## What to Change Before a Second Pilot`,
-            ...readout.results.filter((r) => !r.ok).map((r) => `- Lift ${METRIC_LABEL[r.metric].toLowerCase()} from ${r.actual} to ${op(r.operator)} ${r.value}. [Launch Owner to propose how]`),
-            `- The record goes back to Design and is locked again at Gate 1.`,
+            ...readout.conditions.filter((c) => !c.ok).map((c) => `- ${c.label}: now ${c.detail}. [Launch Owner to propose how]`),
+            `- The record goes back to Design. The pilot targets stay locked unless the CEO changes them.`,
           ]
         : [`## Closing the Pilot`, `- Take the item off the tills in the pilot stores and stop supply orders.`, `- Keep the learnings in the record for the next idea.`];
+
+  const risks = [
+    `## Risks`,
+    ...(readout.complete ? [] : [`- Early call: only ${readout.daysRun} of ${readout.durationDays} days of data.`]),
+    `- ${launch.pilotDesign?.testStoreIds.length ?? 0} test stores; other areas may behave differently.`,
+    ...(launch.spec.ingredients.some((i) => i.supplierIsNew) ? [`- A new supplier must keep up with chain-wide volumes.`] : []),
+    ...(launch.spec.shelfLifeHours > 0 ? [`- Shelf life ${launch.spec.shelfLifeHours} hours: waste rises if demand drops.`] : []),
+    `- Food safety stays with Quality: any safety issue forces Stop, whatever these numbers say.`,
+  ];
 
   return [
     `## Result Against the Locked Thresholds`,
@@ -102,12 +116,17 @@ export function templateMemo(launch: Launch, readout: Readout, stores: Store[], 
       ? `- Stop rule ("${pd?.stopRule}"): ${stop.triggered ? `**fired on day ${stop.triggeredOnDay}**` : `not triggered (longest run ${stop.longestRun} days)`}`
       : `- Stop rule ("${pd?.stopRule}"): written in words the agent can't check. The Experiment Lead confirms it.`,
     ``,
+    `## Scale Conditions (Computed by Code)`,
+    ...readout.conditions.map((c) => `- ${c.label}: ${c.detail} → **${c.ok ? "Yes" : "No"}**`),
+    ``,
     `## Recommendation: ${rec}`,
     `- ${readout.why}`,
-    `- This is a draft. The council decides at Gate 3.`,
+    `- Computed by code from the conditions above, not by the AI. This is a draft. The council decides at Gate 3.`,
     ``,
     CASE_AGAINST_HEADING,
     ...caseAgainst(launch, readout).map((c) => `- ${c}`),
+    ``,
+    ...risks,
     ``,
     ...next,
     ``,

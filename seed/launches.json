@@ -1,12 +1,13 @@
 {
   "_note": "Sample data for the demo. Prices and costs are illustrative, not real Cilantro figures.",
+  "_limits_note": "Spec values (Dec 2026, to confirm): Beverage 65%, 60–220 EGP; Food 50%, 80–260 EGP; Snack 45%, 25–120 EGP. Bakery and dessert use the Snack values. Margin is on the price without 14% VAT.",
   "limits": {
-    "hot_beverage": { "minMarginPct": 70, "priceBandMinEgp": 75, "priceBandMaxEgp": 160 },
-    "cold_beverage": { "minMarginPct": 68, "priceBandMinEgp": 85, "priceBandMaxEgp": 175 },
-    "food": { "minMarginPct": 60, "priceBandMinEgp": 90, "priceBandMaxEgp": 220 },
-    "bakery": { "minMarginPct": 62, "priceBandMinEgp": 45, "priceBandMaxEgp": 120 },
-    "dessert": { "minMarginPct": 62, "priceBandMinEgp": 70, "priceBandMaxEgp": 160 },
-    "quarter": { "launchBudgetEgp": 1500000, "menuSlots": 3, "maxLivePilotsPerArea": 2 }
+    "hot_beverage": { "minMarginPct": 65, "priceBandMinEgp": 60, "priceBandMaxEgp": 220 },
+    "cold_beverage": { "minMarginPct": 65, "priceBandMinEgp": 60, "priceBandMaxEgp": 220 },
+    "food": { "minMarginPct": 50, "priceBandMinEgp": 80, "priceBandMaxEgp": 260 },
+    "bakery": { "minMarginPct": 45, "priceBandMinEgp": 25, "priceBandMaxEgp": 120 },
+    "dessert": { "minMarginPct": 45, "priceBandMinEgp": 25, "priceBandMaxEgp": 120 },
+    "quarter": { "launchBudgetEgp": 1500000, "menuSlots": 3, "maxLivePilotsPerArea": 2, "maxPrepSeconds": 90 }
   },
   "stores": [
     { "id": "S01", "name": "Zamalek", "area": 1 },
@@ -31,7 +32,8 @@
     { "id": "u-training", "name": "Training Lead", "role": "training" },
     { "id": "u-it", "name": "ERP Lead", "role": "it_erp" },
     { "id": "u-exp", "name": "Experiment Lead", "role": "experiment_lead" },
-    { "id": "u-ceo", "name": "Shazly", "role": "ceo" }
+    { "id": "u-ceo", "name": "Shazly", "role": "ceo" },
+    { "id": "u-admin", "name": "System Admin", "role": "admin" }
   ],
   "launches": [
     {
@@ -56,7 +58,9 @@
           { "attribute": "Cup volume", "target": 350, "tolerance": 10, "unit": "ml" }
         ],
         "shelfLifeHours": 0,
-        "forecastUnitsPerStorePerDay": 25
+        "forecastUnitsPerStorePerDay": 25,
+        "targetCustomer": "Regulars who want a seasonal treat in the afternoon",
+        "prepSeconds": 40
       },
       "pilotDesign": {
         "testStoreIds": ["S01", "S03"], "controlStoreIds": ["S02", "S04"],
@@ -89,7 +93,9 @@
           { "attribute": "Bake time", "target": 6, "tolerance": 0.5, "unit": "min" }
         ],
         "shelfLifeHours": 8,
-        "forecastUnitsPerStorePerDay": 18
+        "forecastUnitsPerStorePerDay": 18,
+        "targetCustomer": "Students and office workers wanting a savoury snack with coffee",
+        "prepSeconds": 45
       },
       "pilotDesign": {
         "testStoreIds": ["S05", "S06"], "controlStoreIds": ["S07", "S08"],
@@ -104,7 +110,7 @@
     {
       "id": "L-003",
       "name": "Cheesecake Range",
-      "category": "dessert",
+      "category": "food",
       "ownerId": "u-shorouk",
       "stage": "design",
       "spec": {
@@ -120,7 +126,9 @@
           { "attribute": "Holding temperature", "target": 4, "tolerance": 1, "unit": "°C" }
         ],
         "shelfLifeHours": 72,
-        "forecastUnitsPerStorePerDay": 12
+        "forecastUnitsPerStorePerDay": 12,
+        "targetCustomer": "Families and groups sharing dessert",
+        "prepSeconds": 30
       }
     },
     {
@@ -128,20 +136,22 @@
       "name": "Fresh-baked Cookies",
       "category": "bakery",
       "ownerId": "u-khadija",
-      "stage": "design",
+      "stage": "find",
       "spec": {
-        "description": "Chocolate chunk cookie baked in store; low price, thin margin.",
+        "description": "Chocolate chunk cookie baked fresh in store in a new countertop oven.",
         "ingredients": [
           { "name": "Cookie dough (existing)", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 1, "unit": "pc", "unitCostEgp": 22 }
         ],
-        "equipment": [{ "name": "Oven", "isNew": false }],
+        "equipment": [{ "name": "Countertop cookie oven", "isNew": true }],
         "newCategory": false, "newPartner": false, "capexEgp": 0,
         "proposedPriceEgp": 50,
         "standards": [
           { "attribute": "Weight", "target": 90, "tolerance": 5, "unit": "g" }
         ],
         "shelfLifeHours": 12,
-        "forecastUnitsPerStorePerDay": 30
+        "forecastUnitsPerStorePerDay": 30,
+        "targetCustomer": "Takeaway customers adding a sweet bite to their coffee",
+        "prepSeconds": 75
       },
       "pilotDesign": {
         "testStoreIds": ["S02", "S09"], "controlStoreIds": ["S03", "S10"],
@@ -174,7 +184,9 @@
           { "attribute": "Serving temperature", "target": 68, "tolerance": 3, "unit": "°C" }
         ],
         "shelfLifeHours": 0,
-        "forecastUnitsPerStorePerDay": 22
+        "forecastUnitsPerStorePerDay": 22,
+        "targetCustomer": "Coffee regulars who like a familiar Egyptian flavour",
+        "prepSeconds": 35
       },
       "pilotDesign": {
         "testStoreIds": ["S05", "S07"], "controlStoreIds": ["S06", "S08"],
@@ -192,7 +204,8 @@
       "rolloutStartedAt": "2026-08-28T09:00:00Z",
       "sampleProfile": { "pilotFactor": 0.9, "sustainFactor": 0.45 },
       "reviews": [
-        { "checkpoint": 30, "daysLive": 31, "decision": "fix", "agentProposal": "fix", "at": "2026-09-28T10:00:00Z" }
+        { "checkpoint": 30, "daysLive": 31, "decision": "fix", "agentProposal": "fix", "at": "2026-09-28T10:00:00Z" },
+        { "checkpoint": 60, "daysLive": 61, "decision": "fix", "agentProposal": "fix", "at": "2026-10-28T10:00:00Z" }
       ],
       "spec": {
         "description": "Soft muffin with dates and walnuts, baked off in store.",
@@ -207,7 +220,9 @@
           { "attribute": "Weight", "target": 110, "tolerance": 5, "unit": "g" }
         ],
         "shelfLifeHours": 24,
-        "forecastUnitsPerStorePerDay": 20
+        "forecastUnitsPerStorePerDay": 20,
+        "targetCustomer": "Morning customers wanting a filling bite with coffee",
+        "prepSeconds": 20
       },
       "pilotDesign": {
         "testStoreIds": ["S01", "S09"], "controlStoreIds": ["S02", "S10"],
@@ -215,15 +230,40 @@
         "thresholds": [{ "metric": "units_per_store_day", "operator": ">=", "value": 15 }],
         "stopRule": "Below 8 units per store per day for 4 days in a row"
       }
+    },
+    {
+      "id": "L-007",
+      "name": "Premium Latte (test case)",
+      "category": "hot_beverage",
+      "ownerId": "u-shorouk",
+      "stage": "design",
+      "spec": {
+        "description": "Test case from the spec: a premium latte priced above the beverage band, with a slow build.",
+        "ingredients": [
+          { "name": "Single-origin espresso", "isNew": false, "supplier": "Existing roaster", "supplierIsNew": false, "qty": 18, "unit": "g", "unitCostEgp": 2.5 },
+          { "name": "Milk", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 250, "unit": "ml", "unitCostEgp": 0.1 }
+        ],
+        "equipment": [{ "name": "Espresso machine", "isNew": false }],
+        "newCategory": false, "newPartner": false, "capexEgp": 0,
+        "proposedPriceEgp": 250,
+        "standards": [
+          { "attribute": "Serving temperature", "target": 68, "tolerance": 3, "unit": "°C" }
+        ],
+        "shelfLifeHours": 0,
+        "forecastUnitsPerStorePerDay": 10,
+        "targetCustomer": "Coffee enthusiasts willing to pay for a premium cup",
+        "prepSeconds": 120
+      }
     }
   ],
   "_expected": {
-    "L-001": "Tier 1, Finance PASS (cost 26.8 EGP vs 120 → 77.7% margin)",
-    "L-002": "Tier 2 (new ingredient + new supplier), Finance PASS (cost 21.3 EGP vs 70 → 69.6%)",
-    "L-003": "Tier 3 (new equipment, new category, partner, capex), Finance PASS (cost 52 EGP vs 145 → 64.1%) but CEO needed",
-    "L-004": "Tier 1, Finance BLOCK (margin 56% < 62%) – demo of Finance-only override; its pilot shares stores with L-001, so Gate 2 flags the overlap",
+    "L-001": "Tier 1, Finance PASS (cost 26.8 EGP vs 120 incl. VAT → 74.5% margin)",
+    "L-002": "Tier 2 (new ingredient + new supplier), Finance PASS (cost 21.3 EGP vs 70 → 65.3% vs 45% snack floor)",
+    "L-003": "Tier 3 (new equipment, new category, partner, capex), Finance PASS (cost 52 EGP vs 145 → 59.1% vs 50% food floor); capacity blocks on the new chiller until Ops Excellence overrides",
+    "L-004": "Find & bet, Tier 3 (new oven): bet decision needs the council and the CEO; capacity blocks on the new oven",
     "L-005": "Tier 1, on the menu since 30 Oct: Day-30 review due, Portfolio agent proposes KEEP",
-    "L-006": "Tier 1, on the menu since 28 Aug, FIX at Day 30: Day-90 review due, Portfolio agent proposes KILL",
+    "L-006": "Tier 1, on the menu since 28 Aug, FIX at Day 30 and Day 60: Day-90 review due, Portfolio agent proposes KILL",
+    "L-007": "Spec test case: Tier 3 (250 EGP outside the 60–220 band), Finance BLOCK (price out of band; margin 68.1%), capacity BLOCK (120 s > 90 s). Set the price to 175 for spec test T7: Tier 1 band, margin 54.4% < 65% still blocks",
     "menuSlots": "3 new-item slots: L-005 and L-006 use two; scaling Spice White Mocha fills the third, so the next Scale needs a KILL first (one in, one out)",
     "gates": "L-001 is already in pilot (Gates 1 and 2 passed, record locked). L-002 has a complete pilot design and can be taken through Gate 1."
   }

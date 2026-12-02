@@ -16,34 +16,45 @@ import type {
   User,
 } from "@/lib/types";
 import { financeStatus } from "@/lib/agents/finance";
+import { capacityStatus } from "@/lib/rules/capacity";
 import { bomCostEgp } from "@/lib/rules/cost";
 import { PACK_TEAM_LABEL, PACK_TEAMS, packsWaiting } from "@/lib/rules/packs";
 import { CASE_AGAINST_HEADING, EARLY_CALL_DAY, pilotDaysRun } from "@/lib/rules/pilot";
 import { daysLive, menuSlots, nextCheckpoint } from "@/lib/rules/portfolio";
 
-export const GATES: GateId[] = ["G1", "G2", "G3", "G4"];
+export const GATES: GateId[] = ["G0", "G1", "G2", "G3", "G4"];
 
 export const GATE_NAME: Record<GateId, string> = {
+  G0: "Commit to develop",
   G1: "Spec lock",
   G2: "Go-live",
   G3: "Scale, iterate or stop",
   G4: "Keep, fix or kill",
 };
 
-const COUNCIL: Role[] = ["ops_excellence", "marcom", "quality"];
+/** Short name for the tracker: "Bet", "Gate 1" … "Gate 4". */
+export const gateShort = (g: GateId) => (g === "G0" ? "Bet" : `Gate ${g.slice(1)}`);
+/** Full name: "Bet decision · Commit to develop", "Gate 1 · Spec lock" … */
+export const gateTitle = (g: GateId) => `${g === "G0" ? "Bet decision" : gateShort(g)} · ${GATE_NAME[g]}`;
 
-/** Seats that must approve. The Launch Owner proposes and never approves. */
+/** The Launch Council. The Launch Owner presents but never votes; Finance (the person) does not sit on it. */
+export const COUNCIL: Role[] = ["ops_excellence", "marcom", "quality"];
+
+/** Seats that must approve. The Launch Owner proposes and never approves (an empty list means the owner's submission decides). */
 export function requiredSeats(gate: GateId, tier: Tier): Role[] {
   switch (gate) {
+    case "G0":
+      // Tier 1: the Launch Owner commits alone. Tier 2: council in writing. Tier 3: council and the CEO.
+      return tier === 1 ? [] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
     case "G1":
       return tier === 1 ? ["quality"] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
     case "G2":
       return tier === 3 ? ["ops_excellence", "ceo"] : ["ops_excellence"];
     case "G3":
-      return tier === 1 ? ["ops_excellence", "quality"] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
+      return tier === 1 ? ["ops_excellence"] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
     case "G4":
-      // Monthly portfolio review. Keep, fix or kill is always a human decision; the CEO's veto is final.
-      return ["ops_excellence", "finance", "ceo"];
+      // Monthly portfolio review by the council; the CEO joins for Tier 3 bets.
+      return tier === 3 ? [...COUNCIL, "ceo"] : COUNCIL;
   }
 }
 
@@ -65,6 +76,7 @@ export const VETO_MEANING: Partial<Record<Role, string>> = {
 
 export function emptyGates(): Record<GateId, GateState> {
   return {
+    G0: { gate: "G0", status: "not_started", round: 0, approvals: [] },
     G1: { gate: "G1", status: "not_started", round: 0, approvals: [] },
     G2: { gate: "G2", status: "not_started", round: 0, approvals: [] },
     G3: { gate: "G3", status: "not_started", round: 0, approvals: [] },
@@ -106,8 +118,19 @@ function pilotStores(l: Launch): string[] {
 
 export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): CheckItem[] {
   const spec = launch.spec;
+  if (gate === "G0") {
+    return [
+      { label: "Idea written", ok: spec.description.trim().length > 0, detail: spec.description.trim() ? "Described" : "Add a short description" },
+      {
+        label: "Target customer named",
+        ok: Boolean(spec.targetCustomer?.trim()),
+        detail: spec.targetCustomer?.trim() || "Say who it is for",
+      },
+    ];
+  }
   if (gate === "G1") {
     const fin = financeStatus(launch.financeCheck);
+    const cap = capacityStatus(launch.capacityCheck);
     const problems = pilotDesignProblems(launch.pilotDesign);
     return [
       {
@@ -124,6 +147,11 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
         label: "Finance agent",
         ok: fin === "pass" || fin === "overridden",
         detail: fin === "pass" ? "Passes" : fin === "overridden" ? "Blocked, overridden by Finance" : "Blocked",
+      },
+      {
+        label: "Ops capacity agent",
+        ok: cap === "pass" || cap === "overridden",
+        detail: cap === "pass" ? "Passes" : cap === "overridden" ? "Blocked, overridden by Ops Excellence" : "Blocked",
       },
       {
         label: "Demand forecast",
@@ -159,6 +187,11 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
           waiting.length === 0
             ? `All ${PACK_TEAMS.length} teams approved their pack`
             : `${PACK_TEAMS.length - waiting.length} of ${PACK_TEAMS.length} approved. Waiting for ${waiting.map((t) => PACK_TEAM_LABEL[t]).join(", ")}`,
+      },
+      {
+        label: "Published on POS and app",
+        ok: Boolean(launch.published),
+        detail: launch.published ? `IT set it up on ${launch.published.channels.join(", ")} for the pilot stores` : "IT publishes it after approving the IT pack",
       },
       {
         label: "No overlapping pilot",
@@ -233,6 +266,7 @@ function slotCheck(launch: Launch, ctx: GateContext): CheckItem {
 export function nextGate(launch: Launch): GateId | undefined {
   switch (launch.stage) {
     case "find":
+      return "G0";
     case "design":
       return "G1";
     case "prepare":
@@ -316,10 +350,14 @@ export function canOverrule(user: User, approval: Approval): Allowed {
 }
 
 /**
- * Integrity rule 2: pilot targets, stores and stop rule freeze at Gate 1.
+ * Integrity rule 2: pilot targets, stores and stop rule freeze at Gate 1 and stay frozen through Iterate.
  * Before lock: Launch Owner or Experiment Lead. After lock: CEO only, with a logged reason.
  */
+export function thresholdsLocked(launch: Launch): boolean {
+  return Boolean(launch.lockedAt || launch.thresholdsLockedAt);
+}
+
 export function pilotDesignAccess(user: User, launch: Launch): "edit" | "edit_with_reason" | "none" {
-  if (!launch.lockedAt) return user.role === "launch_owner" || user.role === "experiment_lead" ? "edit" : "none";
+  if (!thresholdsLocked(launch)) return user.role === "launch_owner" || user.role === "experiment_lead" ? "edit" : "none";
   return user.role === "ceo" ? "edit_with_reason" : "none";
 }

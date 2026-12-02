@@ -9,6 +9,7 @@ import {
   parseStopRule,
   pilotDaysRun,
   recommend,
+  scaleConditions,
   simulatePilot,
   stopRuleStatus,
   type DayPoint,
@@ -109,15 +110,30 @@ describe("judging against locked thresholds", () => {
     expect(stopRuleStatus("Use judgement", []).understood).toBe(false);
   });
 
-  it("recommends SCALE only when every bar is met, STOP when the stop rule fires", () => {
-    const met = { metric: "attachment_pct" as const, operator: ">=" as const, value: 3, actual: 4, ok: true, gapPct: 33 };
-    const near = { ...met, actual: 2.5, ok: false, gapPct: -17 };
-    const far = { ...met, actual: 1, ok: false, gapPct: -67 };
+  it("spec T19: SCALE only when all five conditions hold, computed by code; STOP when the stop rule fires; else ITERATE", () => {
+    const good = { units_per_store_day: 24, attachment_pct: 5, uplift_vs_control_pct: 3, complaints_per_1000: 2 };
+    const facts = (m: Partial<typeof good> = {}, margin = 70) => ({
+      metrics: { ...good, ...m },
+      thresholds: [{ metric: "units_per_store_day" as const, operator: ">=" as const, value: 25 }],
+      forecastUnits: 25,
+      marginPct: margin,
+      minMarginPct: 65,
+    });
     const quiet = { understood: true, triggered: false, longestRun: 0 };
-    expect(recommend([met], quiet).recommendation).toBe("scale");
-    expect(recommend([met, near], quiet).recommendation).toBe("iterate");
-    expect(recommend([met, far], quiet).recommendation).toBe("stop");
-    expect(recommend([met], { ...quiet, triggered: true, triggeredOnDay: 4 }).recommendation).toBe("stop");
+    // 24 units is 96% of the 25 target, so it counts.
+    expect(scaleConditions(facts()).every((c) => c.ok)).toBe(true);
+    expect(recommend(scaleConditions(facts()), quiet).recommendation).toBe("scale");
+    expect(recommend(scaleConditions(facts({ units_per_store_day: 23 })), quiet).recommendation).toBe("iterate");
+    expect(recommend(scaleConditions(facts({ uplift_vs_control_pct: -1 })), quiet).recommendation).toBe("iterate");
+    expect(recommend(scaleConditions(facts({ complaints_per_1000: 4 })), quiet).recommendation).toBe("iterate");
+    expect(recommend(scaleConditions(facts({}, 60)), quiet).recommendation).toBe("iterate");
+    expect(recommend(scaleConditions(facts()), { ...quiet, triggered: true, triggeredOnDay: 4 }).recommendation).toBe("stop");
+  });
+
+  it("spec T16: the readout carries a status: on track, at risk or stop rule hit", () => {
+    const r = buildReadout(launch(), "2026-11-20", 65);
+    expect(["on_track", "at_risk", "stop_rule_hit"]).toContain(r.status);
+    expect(r.conditions).toHaveLength(5);
   });
 });
 
@@ -130,6 +146,9 @@ describe("Gate 3 memo", () => {
     expect(memo.content).toContain(CASE_AGAINST_HEADING);
     expect(memo.content).toContain(`Recommendation: ${readout.recommendation.toUpperCase()}`);
     expect(memo.content).toContain("POS – simulated sample data");
+    // Spec T18: recommendation, numbers vs thresholds, case against, risks, and the plan.
+    expect(memo.content).toContain("## Risks");
+    expect(memo.content).toContain("## Scale Conditions (Computed by Code)");
     for (const recommendation of ["scale", "iterate", "stop"] as const) {
       const r = { ...readout, recommendation };
       expect(caseAgainst(launch(), r).length).toBeGreaterThan(0);

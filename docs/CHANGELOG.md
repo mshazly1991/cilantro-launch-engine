@@ -1,5 +1,25 @@
 # Changelog
 
+## Spec alignment – Must tests (2026-12-02)
+
+Checked against "Agentic Workflow Spec & Test Script" and closed the Must gaps:
+
+- **T1 Find and bet:** new launches start in Find and bet; a bet decision (G0) commits them to Design. Tier 1 owner commits alone; Tier 2 the council; Tier 3 adds the CEO. Checks: idea written, target customer named.
+- **T2/T7 Finance:** margin is now on the price without 14% VAT. Limits follow the spec (beverages 65%, 60–220 EGP; food 50%; snacks 45%). Premium Latte test case added (L-007).
+- **T11 Ops capacity agent:** checks prep time (limit 90 s) and new equipment; blocks Spec lock; only Ops Excellence can override, and the override lapses if prep or equipment changes.
+- **T14:** each team can edit its own pack draft; the edit is logged.
+- **T17:** a "Stop rule hit" status on the readout; Ops Excellence confirms the early stop with a reason.
+- **T19:** the Scale rule is computed by code from five conditions (units ≥ 95% of target, attachment, test beats control, margin floor, complaints ≤ baseline). The memo adds Risks and the conditions.
+- **T26:** every audit entry stores the actor's role. The log is append-only, also across demo resets.
+- **T28:** Admin role and Users page. The Admin assigns roles and is refused on launch data in the data layer.
+- **T30:** IT publishes the product (POS, app, Talabat) before Go-live; stores are notified at Go-live, Scale, Stop and Kill.
+- **T34:** Stop or Kill creates close-out tasks for IT (1 day) and Supply Chain (3 days).
+- **T35:** Iterate keeps the pilot targets, control stores and stop rule locked; only the CEO can change them, with a reason.
+- **T36:** Gate 3 Tier 1 is Ops Excellence only; Gate 4 is the council (+ CEO for Tier 3). Finance is not a seat. A FIX is re-checked 30 days later.
+- Sample data updated (cookie in Find and bet with a new oven, Cheesecake as food, muffin fixed at Day 30 and 60). Reset demo data to load it.
+- 97 tests passing (20 new). Type check and production build clean. Checked the bet decision, Premium Latte blocks and the Users page in the browser.
+- **Still open (Should tests):** objection → meeting (T32), 48-hour deadlock escalation (T33), reminders (T38), the 5-working-day notice before Go-live, taste and customer test steps, control-store suggestions, a Quality rules page and the spot-check.
+
 ## Milestone 6 – Day-90 keep/fix/kill (2026-12-02)
 
 - Portfolio agent (`lib/rules/portfolio.ts`): at Day 30 and Day 90 after rollout it scores a product on the menu (sales vs forecast, attachment, repeat buyers, complaints, margin, net range growth after cannibalisation) and proposes KEEP, FIX or KILL with the case against. Every measure shows its source ("POS – simulated sample data", later Zaki certified metrics).

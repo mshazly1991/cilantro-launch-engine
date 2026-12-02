@@ -2,6 +2,7 @@ import Link from "next/link";
 import { resetDemoData } from "@/app/actions";
 import { actorName, getLaunch, listAudit } from "@/lib/data/store";
 import { dateTime } from "@/lib/format";
+import { ROLE_LABEL } from "@/lib/labels";
 import { Card, ghostButtonClass } from "@/components/ui";
 
 export default function AuditPage() {
@@ -11,7 +12,10 @@ export default function AuditPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-4xl">Audit Log</h1>
-          <p className="mt-1 text-muted">Every action by a person or an agent, with the record version it acted on.</p>
+          <p className="mt-1 text-muted">
+            Every action by a person or an agent: who, their role, what, the record version, when and why. Entries can&rsquo;t be
+            edited or deleted; a demo reset adds to the log and keeps the history.
+          </p>
         </div>
         <form action={resetDemoData}>
           <button className={ghostButtonClass}>Reset demo data</button>
@@ -37,6 +41,9 @@ export default function AuditPage() {
                     {actorName(e.actor)}
                     {e.actor.startsWith("agent:") && (
                       <span className="ml-2 rounded-full bg-peach px-2 py-0.5 text-xs">Agent</span>
+                    )}
+                    {e.role && e.role !== "agent" && e.role !== "system" && (
+                      <span className="block text-xs font-normal text-muted">{ROLE_LABEL[e.role]}</span>
                     )}
                   </td>
                   <td className="px-4 py-3">

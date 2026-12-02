@@ -23,14 +23,25 @@ Any red item at a gate → the launch waits and an exception goes to the CEO.
 
 ### Seats per gate and tier (as built, `lib/rules/gates.ts`)
 
+The council is Ops Excellence, Marcom and Quality. Finance is not a seat: its say is the Finance agent's block, which only Finance can override.
+
 | Gate | Tier 1 | Tier 2 | Tier 3 |
 |---|---|---|---|
-| G1 Spec lock | Quality | Ops Excellence, Marcom, Quality | + CEO |
+| G0 Bet decision (commit to develop) | Launch Owner commits alone | Council | Council + CEO |
+| G1 Spec lock | Quality | Council | Council + CEO |
 | G2 Go-live | Ops Excellence | Ops Excellence | Ops Excellence, CEO |
-| G3 Scale / Iterate / Stop | Ops Excellence, Quality | Ops Excellence, Marcom, Quality | + CEO |
-| G4 Keep / Fix / Kill | Ops Excellence, Finance, CEO | Ops Excellence, Finance, CEO | Ops Excellence, Finance, CEO |
+| G3 Scale / Iterate / Stop | Ops Excellence | Council | Council + CEO |
+| G4 Keep / Fix / Kill | Council | Council | Council + CEO |
 
-Gate 4 runs at Day 30 and Day 90 after the Scale decision (and every 30 days after a FIX at Day 90). KEEP at Day 30 reopens it for Day 90; KEEP at Day 90 ends the reviews; KILL takes the product off the menu ("Taken off the menu") and frees its slot. **One in, one out:** a Scale at Gate 3 is refused while every menu slot is used.
+- **G0 checks:** the idea is written and the target customer is named. A new launch starts in Find and bet.
+- **G1** also needs the Ops capacity agent to pass (prep time ≤ the quarter limit, 90 s; no new equipment) or Ops Excellence to override it.
+- **G2** also needs IT to publish the product (POS, app, Talabat) after the IT pack is approved. Going live notifies the test stores.
+- **G3 Iterate** goes back to Design as a new version: the recipe unlocks, the gates reset (the bet stays), but the **pilot targets, control stores and stop rule stay locked**. Only the CEO can change them, with a logged reason.
+- **Early stop:** when the stop rule fires, the readout shows "Stop rule hit" and Ops Excellence confirms the stop, with a reason.
+- **Stop or Kill** creates close-out tasks: IT deactivates the product within 1 day, Supply Chain clears the stock within 3 days. Each team marks only its own task done. The affected stores are notified.
+- **Scale rule (computed by code):** SCALE only when units ≥ 95% of target, attachment ≥ target, test beats control, margin ≥ the Finance floor and complaints ≤ baseline. STOP if the stop rule fired. Otherwise ITERATE, listing what was missed.
+
+Gate 4 runs at Day 30 and Day 90 after the Scale decision. A FIX is re-checked 30 days later. KEEP at Day 30 reopens it for Day 90; KEEP at Day 90 ends the reviews; KILL takes the product off the menu ("Taken off the menu") and frees its slot. **One in, one out:** a Scale at Gate 3 is refused while every menu slot is used.
 
 How a gate runs:
 - The Launch Owner submits once the automatic checks pass. The owner and the submitter can never approve (maker ≠ checker).
@@ -38,7 +49,8 @@ How a gate runs:
 - **Quality veto**: absolute; nobody can overrule it. **CEO veto**: final. **Ops Excellence / Marcom veto**: escalates to the CEO, who can overrule with a reason.
 - Any change to the record while Gate 1 is open restarts the review.
 - G1 pass → record and pilot targets lock, stage moves to Prepare. After lock only the CEO can change pilot targets, with a logged reason.
-- G2 pass → pilot goes live. G3 → Scale (rollout), Iterate (back to Design, record unlocked, gates reset) or Stop.
+- G2 pass → pilot goes live. G3 → Scale (rollout), Iterate (back to Design, record unlocked, pilot targets still locked) or Stop.
+- The Admin assigns roles on the Users page and never edits launch data. Every audit entry records the actor's role.
 
 ## Risk tiers (computed, never chosen)
 

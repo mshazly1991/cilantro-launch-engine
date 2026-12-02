@@ -1,5 +1,5 @@
 import { addThreshold, removeThreshold, savePilotSetup } from "@/app/actions";
-import { pilotDesignAccess } from "@/lib/rules/gates";
+import { pilotDesignAccess, thresholdsLocked } from "@/lib/rules/gates";
 import { METRIC_LABEL } from "@/lib/labels";
 import type { Launch, Store, ThresholdMetric, User } from "@/lib/types";
 import { Card, CardTitle, ghostButtonClass } from "@/components/ui";
@@ -22,13 +22,14 @@ export function PilotDesignCard({ launch, user, stores }: { launch: Launch; user
   const access = pilotDesignAccess(user, launch);
   const editable = access !== "none";
   const needsReason = access === "edit_with_reason";
+  const locked = thresholdsLocked(launch);
   const name = (id: string) => stores.find((s) => s.id === id)?.name ?? id;
 
   return (
     <Card>
       <CardTitle
         aside={
-          launch.lockedAt ? (
+          locked ? (
             <span className="rounded-full bg-teal px-3 py-1 text-[13px] font-semibold text-cream">Locked at Gate 1</span>
           ) : undefined
         }
@@ -36,10 +37,12 @@ export function PilotDesignCard({ launch, user, stores }: { launch: Launch; user
         Pilot Design
       </CardTitle>
       <p className="mb-4 text-sm text-muted">
-        {launch.lockedAt
+        {locked
           ? needsReason
             ? "Targets are frozen. As CEO you can change them, and every change is logged with your reason."
-            : "Targets, stores and stop rule were frozen at Spec lock. Nobody can move the goalposts during the pilot."
+            : !launch.lockedAt
+              ? "Targets, stores and stop rule stay frozen after Iterate. Only the CEO can change them, with a reason."
+              : "Targets, stores and stop rule were frozen at Spec lock. Nobody can move the goalposts during the pilot."
           : "Set by the Launch Owner or Experiment Lead. Everything here freezes at Gate 1."}
       </p>
 

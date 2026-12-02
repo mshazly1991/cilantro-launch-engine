@@ -51,6 +51,7 @@ function launch(over: Partial<Launch> = {}): Launch {
       forecastUnitsPerStorePerDay: 10,
     },
     financeCheck: { result: "pass", items: [], costEgp: 10, marginPct: 83, priceEgp: 60, checkedAt: "", recordVersion: 3 },
+    capacityCheck: { result: "pass", items: [], checkedAt: "", recordVersion: 3 },
     pilotDesign: pilot,
     gates: emptyGates(),
     ...over,
@@ -78,6 +79,27 @@ describe("seats by tier", () => {
     expect(requiredSeats("G2", 1)).toEqual(["ops_excellence"]);
     expect(requiredSeats("G2", 3)).toEqual(["ops_excellence", "ceo"]);
   });
+  it("spec T1: the bet decision is the owner alone for Tier 1, the council for Tier 2, plus the CEO for Tier 3", () => {
+    expect(requiredSeats("G0", 1)).toEqual([]);
+    expect(requiredSeats("G0", 2)).toEqual(["ops_excellence", "marcom", "quality"]);
+    expect(requiredSeats("G0", 3)).toEqual(["ops_excellence", "marcom", "quality", "ceo"]);
+    expect(emptyGates()).toHaveProperty("G0");
+  });
+  it("spec T36: Gate 3 Tier 1 is Ops Excellence; Gate 4 is the council (plus the CEO for Tier 3), never Finance", () => {
+    expect(requiredSeats("G3", 1)).toEqual(["ops_excellence"]);
+    for (const tier of [1, 2, 3] as const) expect(requiredSeats("G4", tier)).not.toContain("finance");
+    expect(requiredSeats("G4", 1)).toEqual(["ops_excellence", "marcom", "quality"]);
+    expect(requiredSeats("G4", 3)).toContain("ceo");
+  });
+});
+
+describe("Gate 0 checks", () => {
+  it("needs the idea and the target customer", () => {
+    const l = launch({ stage: "find", spec: { ...launch().spec, description: "A cookie", targetCustomer: "" } });
+    expect(gateChecks("G0", l, ctx()).find((c) => c.label === "Target customer named")?.ok).toBe(false);
+    l.spec.targetCustomer = "Students";
+    expect(gateChecks("G0", l, ctx()).every((c) => c.ok)).toBe(true);
+  });
 });
 
 describe("Gate 1 checks", () => {
@@ -89,6 +111,12 @@ describe("Gate 1 checks", () => {
     const blocked = launch();
     blocked.financeCheck = { ...blocked.financeCheck!, result: "block" };
     expect(gateChecks("G1", blocked, ctx()).find((c) => c.label === "Finance agent")?.ok).toBe(false);
+  });
+  it("spec T11: fails on an Ops capacity block until Ops Excellence overrides", () => {
+    const blocked = launch({ capacityCheck: { result: "block", items: [], checkedAt: "", recordVersion: 3 } });
+    expect(gateChecks("G1", blocked, ctx()).find((c) => c.label === "Ops capacity agent")?.ok).toBe(false);
+    blocked.capacityCheck!.override = { userId: "u-ops", reason: "Pilot stores have spare staff", at: "", recordVersion: 3, signature: "" };
+    expect(gateChecks("G1", blocked, ctx()).find((c) => c.label === "Ops capacity agent")?.ok).toBe(true);
   });
   it("only a Launch Owner can submit, and only with checks passing", () => {
     expect(canPropose(owner, launch(), "G1", ctx()).ok).toBe(true);

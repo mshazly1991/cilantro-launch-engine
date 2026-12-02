@@ -24,9 +24,10 @@ const all = (status: Criterion["status"]) =>
   (["sales", "attachment", "repeat", "complaints", "margin", "net_growth"] as const).map((k) => crit(k, status));
 
 describe("review checkpoints", () => {
-  it("Day 30, then Day 90; none after KEEP at 90 or KILL; every 30 days after a FIX at 90", () => {
+  it("Day 30, then Day 90; none after KEEP at 90 or KILL; spec T22: a FIX is re-checked 30 days later", () => {
     expect(nextCheckpoint(onMenu())).toBe(30);
-    expect(nextCheckpoint(onMenu({ reviews: [review(30, "fix")] }))).toBe(90);
+    expect(nextCheckpoint(onMenu({ reviews: [review(30, "fix")] }))).toBe(60);
+    expect(nextCheckpoint(onMenu({ reviews: [review(30, "fix"), review(60, "fix")] }))).toBe(90);
     expect(nextCheckpoint(onMenu({ reviews: [review(30, "keep")] }))).toBe(90);
     expect(nextCheckpoint(onMenu({ reviews: [review(30, "keep"), review(90, "keep")] }))).toBeUndefined();
     expect(nextCheckpoint(onMenu({ reviews: [review(30, "keep"), review(90, "fix")] }))).toBe(120);

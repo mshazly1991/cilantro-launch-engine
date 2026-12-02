@@ -5,6 +5,7 @@
  * Results are always judged against the thresholds LOCKED at Gate 1.
  */
 import type { Category, GateProposal, Launch, Store, Threshold, ThresholdMetric, User } from "@/lib/types";
+import { marginPct } from "@/lib/rules/cost";
 
 export const PILOT_SOURCE = "POS – simulated sample data";
 
@@ -242,6 +243,15 @@ export function stopRuleStatus(rule: string, series: DayPoint[]): StopRuleStatus
 
 // ---------- the readout ----------
 
+/** "On track", "At risk" or "Stop rule hit", shown on the daily readout. */
+export type PilotStatus = "on_track" | "at_risk" | "stop_rule_hit";
+
+export const PILOT_STATUS_LABEL: Record<PilotStatus, string> = {
+  on_track: "On track",
+  at_risk: "At risk",
+  stop_rule_hit: "Stop rule hit",
+};
+
 export interface Readout {
   daysRun: number;
   durationDays: number;
@@ -251,12 +261,67 @@ export interface Readout {
   metrics: Metrics;
   results: ThresholdResult[];
   stop: StopRuleStatus;
+  /** The Scale conditions, each met or not. */
+  conditions: ScaleCondition[];
+  status: PilotStatus;
   recommendation: GateProposal;
   why: string;
   source: string;
 }
 
-export function buildReadout(launch: Launch, today: string): Readout {
+/** Complaints per 1,000 units across the existing range (sample data; later Zaki). */
+export const COMPLAINTS_BASELINE_PER_1000 = 3;
+/** Units count as on target at 95% of it. */
+export const UNITS_TOLERANCE = 0.95;
+
+export interface ScaleCondition {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ScaleFacts {
+  metrics: Metrics;
+  thresholds: Threshold[];
+  forecastUnits: number;
+  marginPct: number;
+  minMarginPct: number;
+}
+
+/**
+ * The five Scale conditions, computed by code (never by the AI):
+ * units ≥ 95% of target, attachment ≥ target, test beats control, margin ≥ floor, complaints not above baseline.
+ * Each uses the locked threshold where one exists.
+ */
+export function scaleConditions(f: ScaleFacts): ScaleCondition[] {
+  const t = (m: ThresholdMetric) => f.thresholds.find((x) => x.metric === m)?.value;
+  const m = f.metrics;
+  const unitsTarget = t("units_per_store_day") ?? f.forecastUnits;
+  const attachTarget = t("attachment_pct") ?? round((f.forecastUnits / TRANSACTIONS_PER_STORE_DAY) * 100, 2);
+  const upliftTarget = t("uplift_vs_control_pct") ?? 0;
+  const complaintsCap = t("complaints_per_1000") ?? COMPLAINTS_BASELINE_PER_1000;
+  return [
+    {
+      label: "Units at 95% of target or more",
+      ok: m.units_per_store_day >= unitsTarget * UNITS_TOLERANCE,
+      detail: `${m.units_per_store_day} per store per day against ${unitsTarget}`,
+    },
+    { label: "Attachment at target or more", ok: m.attachment_pct >= attachTarget, detail: `${m.attachment_pct}% against ${attachTarget}%` },
+    {
+      label: "Test stores beat control stores",
+      ok: m.uplift_vs_control_pct > 0 && m.uplift_vs_control_pct >= upliftTarget,
+      detail: `Range sales ${m.uplift_vs_control_pct >= 0 ? "+" : ""}${m.uplift_vs_control_pct}% vs control${upliftTarget ? ` (target ${upliftTarget}%)` : ""}`,
+    },
+    { label: "Margin at the Finance floor or more", ok: f.marginPct >= f.minMarginPct, detail: `${f.marginPct}% against ${f.minMarginPct}%` },
+    {
+      label: "Complaints not above baseline",
+      ok: m.complaints_per_1000 <= complaintsCap,
+      detail: `${m.complaints_per_1000} per 1,000 units against ${complaintsCap}`,
+    },
+  ];
+}
+
+export function buildReadout(launch: Launch, today: string, minMarginPct = 0): Readout {
   const daysRun = pilotDaysRun(launch, today);
   const rows = simulatePilot(launch, daysRun);
   const series = dailySeries(rows);
@@ -264,7 +329,14 @@ export function buildReadout(launch: Launch, today: string): Readout {
   const pd = launch.pilotDesign;
   const results = judgeThresholds(pd?.thresholds ?? [], metrics);
   const stop = stopRuleStatus(pd?.stopRule ?? "", series);
-  const { recommendation, why } = recommend(results, stop);
+  const conditions = scaleConditions({
+    metrics,
+    thresholds: pd?.thresholds ?? [],
+    forecastUnits: launch.spec.forecastUnitsPerStorePerDay,
+    marginPct: marginPct(launch.spec),
+    minMarginPct,
+  });
+  const { recommendation, why } = recommend(conditions, stop);
   const durationDays = pd?.durationDays ?? 14;
   return {
     daysRun,
@@ -275,6 +347,8 @@ export function buildReadout(launch: Launch, today: string): Readout {
     metrics,
     results,
     stop,
+    conditions,
+    status: stop.triggered ? "stop_rule_hit" : conditions.every((c) => c.ok) ? "on_track" : "at_risk",
     recommendation,
     why,
     source: PILOT_SOURCE,
@@ -282,20 +356,20 @@ export function buildReadout(launch: Launch, today: string): Readout {
 }
 
 /**
- * The agent's recommendation. Level 1: it drafts, the council decides.
- * STOP if the stop rule fired or a bar is missed by more than half; SCALE if every bar is met; else ITERATE.
+ * The agent's recommendation, computed by code. Level 1: it drafts, the council decides.
+ * STOP if the stop rule fired (a food-safety issue is stopped by Quality's veto). SCALE only if all five conditions hold. Else ITERATE.
  */
-export function recommend(results: ThresholdResult[], stop: StopRuleStatus): { recommendation: GateProposal; why: string } {
+export function recommend(conditions: ScaleCondition[], stop: StopRuleStatus): { recommendation: GateProposal; why: string } {
   if (stop.triggered) return { recommendation: "stop", why: `The locked stop rule fired on day ${stop.triggeredOnDay}.` };
-  if (results.length === 0) return { recommendation: "iterate", why: "No pass thresholds to judge against." };
-  const far = results.filter((r) => r.gapPct < -50);
-  if (far.length > 0) return { recommendation: "stop", why: `Missed by more than half: ${far.map((r) => r.metric).join(", ")}.` };
-  const missed = results.filter((r) => !r.ok);
-  if (missed.length === 0) return { recommendation: "scale", why: "Every locked threshold is met." };
-  return { recommendation: "iterate", why: `${missed.length} of ${results.length} thresholds missed, but within reach.` };
+  const missed = conditions.filter((c) => !c.ok);
+  if (missed.length === 0) return { recommendation: "scale", why: "All five Scale conditions are met." };
+  return {
+    recommendation: "iterate",
+    why: `${missed.length} of ${conditions.length} Scale conditions not met: ${missed.map((c) => c.label.toLowerCase()).join("; ")}.`,
+  };
 }
 
-/** Rollout order: areas 1 â†’ 5, one area per week, pilot stores first. */
+/** Rollout order: areas 1 → 5, one area per week, pilot stores first. */
 export function rolloutPlan(stores: Store[], m: Metrics) {
   const areas = [...new Set(stores.map((s) => s.area))].sort((a, b) => a - b);
   return areas.map((area, i) => {

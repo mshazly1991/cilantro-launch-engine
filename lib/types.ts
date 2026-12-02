@@ -15,7 +15,9 @@ export type Role =
   | "training"
   | "it_erp"
   | "experiment_lead"
-  | "ceo";
+  | "ceo"
+  /** Manages users and roles only. Never edits launch data. */
+  | "admin";
 
 export interface User {
   id: string;
@@ -62,6 +64,10 @@ export interface Spec {
   standards: Standard[];
   shelfLifeHours: number;
   forecastUnitsPerStorePerDay: number;
+  /** Who it is for, written at Find & bet. */
+  targetCustomer?: string;
+  /** Extra prep time this item adds at the station, in seconds. Checked by the Ops capacity agent. */
+  prepSeconds?: number;
 }
 
 export type ThresholdMetric =
@@ -113,7 +119,27 @@ export interface FinanceCheck {
   override?: FinanceOverride;
 }
 
-export type GateId = "G1" | "G2" | "G3" | "G4";
+/** Ops capacity agent result. Only an Ops Excellence person overrides a block (integrity rule 8). */
+export interface CapacityCheck {
+  result: "pass" | "block";
+  items: FinanceCheckItem[];
+  recordVersion: number;
+  checkedAt: string;
+  override?: { userId: string; reason: string; at: string; recordVersion: number; signature: string };
+}
+
+/** Taking a product off after Stop (Gate 3) or Kill (Gate 4): each task is done by its team. */
+export interface CloseOutTask {
+  key: "deactivate" | "clear_stock";
+  label: string;
+  role: Role;
+  dueDate: string;
+  doneBy?: string;
+  doneAt?: string;
+}
+
+/** G0 is the bet decision at Find & bet (commit to develop). */
+export type GateId = "G0" | "G1" | "G2" | "G3" | "G4";
 
 export type GateStatus = "not_started" | "in_review" | "passed" | "vetoed" | "waiting_exception";
 
@@ -180,6 +206,9 @@ export interface TeamPack {
   decidedBy?: string;
   decidedAt?: string;
   note?: string;
+  /** The reviewing team edited the agent's draft before approving. Logged. */
+  editedBy?: string;
+  editedAt?: string;
 }
 
 /** Scale / Iterate / Stop memo. Always carries the strongest case against its own recommendation. */
@@ -220,8 +249,15 @@ export interface Launch {
   reviews?: MenuReview[];
   /** Sample data only: the hidden "truth" the simulation uses for this launch. Never shown as a result. */
   sampleProfile?: { pilotFactor?: number; sustainFactor?: number };
+  capacityCheck?: CapacityCheck;
+  /** IT confirmed the product is set up on POS and the app for the pilot stores. */
+  published?: { userId: string; at: string; channels: string[] };
+  closeOut?: CloseOutTask[];
   version: number;
+  /** The record (recipe, price) freezes at Gate 1. Iterate reopens it. */
   lockedAt?: string;
+  /** Pilot targets, control stores and stop rule freeze at Gate 1 and stay frozen through Iterate; only the CEO changes them. */
+  thresholdsLockedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -236,6 +272,8 @@ export interface QuarterLimits {
   launchBudgetEgp: number;
   menuSlots: number;
   maxLivePilotsPerArea: number;
+  /** Ops Excellence: most extra prep time one item may add. */
+  maxPrepSeconds?: number;
 }
 
 export interface Limits {
@@ -248,6 +286,8 @@ export interface AuditEvent {
   id: string;
   at: string;
   actor: string;
+  /** The person's role when they acted ("agent" or "system" otherwise). */
+  role?: Role | "agent" | "system";
   action: string;
   launchId?: string;
   recordVersion?: number;

@@ -6,7 +6,13 @@ import { redirect } from "next/navigation";
 import {
   advanceLiveClock,
   advancePilotClock,
+  completeCloseOut,
+  confirmEarlyStop,
   createLaunch,
+  editPack,
+  overrideCapacity,
+  publishProduct,
+  setUserRole,
   decideGate,
   generateMemo,
   decidePack,
@@ -23,7 +29,8 @@ import {
   updateCategoryLimits,
   updatePilotDesign,
 } from "@/lib/data/store";
-import type { GateId, GateProposal, PackTeam, ThresholdMetric } from "@/lib/types";
+import type { GateId, GateProposal, PackTeam, Role, ThresholdMetric } from "@/lib/types";
+import { ROLE_LABEL } from "@/lib/labels";
 import { PACK_TEAMS } from "@/lib/rules/packs";
 import { getCurrentUser, VIEW_AS_COOKIE } from "@/lib/session";
 import { canCreateLaunch, canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/permissions";
@@ -74,6 +81,7 @@ export async function createLaunchAction(formData: FormData) {
     category,
     description: String(formData.get("description") ?? "").trim().slice(0, 500),
     proposedPriceEgp: num(formData.get("price"), "Price", { min: 1 }),
+    targetCustomer: String(formData.get("targetCustomer") ?? "").trim().slice(0, 200),
   });
   revalidatePath("/");
   redirect(`/launches/${launch.id}`);
@@ -83,15 +91,21 @@ export async function updateBasics(launchId: string, formData: FormData) {
   const user = await requireEditor(launchId);
   const price = num(formData.get("price"), "Price", { min: 1 });
   const capex = num(formData.get("capex"), "Capex");
+  const prep = num(formData.get("prepSeconds"), "Prep time");
   const description = String(formData.get("description") ?? "").trim().slice(0, 500);
+  const customer = String(formData.get("targetCustomer") ?? "").trim().slice(0, 200);
   mutateLaunch(launchId, user, "Updated product basics", (l) => {
     const changes: string[] = [];
     if (l.spec.proposedPriceEgp !== price) changes.push(`Price ${egp(l.spec.proposedPriceEgp)} → ${egp(price)}`);
     if (l.spec.capexEgp !== capex) changes.push(`Capex ${egp(l.spec.capexEgp)} → ${egp(capex)}`);
+    if ((l.spec.prepSeconds ?? 0) !== prep) changes.push(`Prep time ${l.spec.prepSeconds ?? 0} → ${prep} seconds`);
     if (l.spec.description !== description) changes.push("Description edited");
+    if ((l.spec.targetCustomer ?? "") !== customer) changes.push("Target customer edited");
     l.spec.proposedPriceEgp = price;
     l.spec.capexEgp = capex;
+    l.spec.prepSeconds = prep;
     l.spec.description = description;
+    l.spec.targetCustomer = customer;
     return changes.join("; ") || "No change";
   });
   done(launchId);
@@ -203,7 +217,7 @@ export async function updateLimitsAction(category: Category, formData: FormData)
 
 // ---------- gates (permissions are enforced inside the data store) ----------
 
-const GATE_IDS: GateId[] = ["G1", "G2", "G3", "G4"];
+const GATE_IDS: GateId[] = ["G0", "G1", "G2", "G3", "G4"];
 const PROPOSALS: GateProposal[] = ["scale", "iterate", "stop", "keep", "fix", "kill"];
 
 function gateId(g: string): GateId {
@@ -345,6 +359,50 @@ export async function advanceLiveClockAction(launchId: string, formData: FormDat
   const user = await getCurrentUser();
   advanceLiveClock(launchId, user, num(formData.get("days"), "Days", { min: 1 }));
   done(launchId);
+}
+
+// ---------- spec alignment: capacity, pack edits, publishing, early stop, close-out, roles ----------
+// Every permission is enforced inside the data store, not only hidden in the UI.
+
+export async function overrideCapacityAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  overrideCapacity(launchId, user, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function editPackAction(launchId: string, team: string, formData: FormData) {
+  const user = await getCurrentUser();
+  editPack(launchId, user, packTeam(team), String(formData.get("content") ?? "").slice(0, 20000));
+  done(launchId);
+}
+
+export async function publishAction(launchId: string) {
+  const user = await getCurrentUser();
+  publishProduct(launchId, user);
+  done(launchId);
+}
+
+export async function confirmEarlyStopAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  confirmEarlyStop(launchId, user, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function completeCloseOutAction(launchId: string, key: string) {
+  const user = await getCurrentUser();
+  if (key !== "deactivate" && key !== "clear_stock") throw new Error("Unknown task.");
+  completeCloseOut(launchId, user, key);
+  done(launchId);
+}
+
+const ROLES = Object.keys(ROLE_LABEL) as Role[];
+
+export async function setUserRoleAction(userId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const role = String(formData.get("role")) as Role;
+  if (!ROLES.includes(role)) throw new Error("Unknown role.");
+  setUserRole(user, userId, role);
+  revalidatePath("/", "layout");
 }
 
 export async function resetDemoData() {

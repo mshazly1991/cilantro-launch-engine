@@ -24,6 +24,8 @@ import { TeamPacksCard } from "@/components/TeamPacksCard";
 import { getGateContext, getMenuAssessment, getReadout, listStores } from "@/lib/data/store";
 import { PilotReadoutCard } from "@/components/PilotReadoutCard";
 import { MenuReviewCard } from "@/components/MenuReviewCard";
+import { CapacityCard } from "@/components/CapacityCard";
+import { CloseOutCard } from "@/components/CloseOutCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -76,12 +78,19 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </div>
         {!editable && (
           <p className="mt-3 text-sm text-muted">
-            Read only. {launch.lockedAt ? "The record was locked at Gate 1 · Spec lock." : "Only a Launch Owner edits the Launch Record."}
+            Read only.{" "}
+            {user.role === "admin"
+              ? "The Admin manages users and roles only, and never edits launch data."
+              : launch.lockedAt
+                ? "The record was locked at Gate 1 · Spec lock."
+                : "Only a Launch Owner edits the Launch Record."}
           </p>
         )}
       </div>
 
       <GatesPanel launch={launch} user={user} ctx={ctx} menuProposal={menu.due ? menu.proposal : undefined} />
+
+      <CloseOutCard launch={launch} user={user} />
 
       <MenuReviewCard launch={launch} user={user} assessment={menu} />
 
@@ -107,6 +116,14 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
                   <span className="mb-1 block text-[13px] font-semibold">Capex (EGP)</span>
                   <input name="capex" type="number" min={0} step="1000" defaultValue={spec.capexEgp} className="w-full" />
                 </label>
+                <label className="block">
+                  <span className="mb-1 block text-[13px] font-semibold">Target customer</span>
+                  <input name="targetCustomer" maxLength={200} defaultValue={spec.targetCustomer ?? ""} className="w-full" placeholder="Who is it for?" />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[13px] font-semibold">Extra prep time at the station (seconds)</span>
+                  <input name="prepSeconds" type="number" min={0} step="5" defaultValue={spec.prepSeconds ?? 0} className="w-full" />
+                </label>
                 <div className="sm:col-span-2">
                   <button className={buttonClass}>Save</button>
                 </div>
@@ -115,7 +132,10 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
               <div className="space-y-2">
                 <p>{spec.description || "No description yet."}</p>
                 <p className="text-sm">
-                  Price <b>{egp(spec.proposedPriceEgp)}</b> · Capex <b>{egp(spec.capexEgp)}</b>
+                  Price <b>{egp(spec.proposedPriceEgp)}</b> · Capex <b>{egp(spec.capexEgp)}</b> · Prep <b>{spec.prepSeconds ?? 0} seconds</b>
+                </p>
+                <p className="text-sm">
+                  For: <b>{spec.targetCustomer || "—"}</b>
                 </p>
               </div>
             )}
@@ -319,6 +339,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
           </Card>
 
           <FinanceCard launch={launch} user={user} />
+
+          <CapacityCard launch={launch} user={user} />
 
           <Card>
             <CardTitle aside={<Link href="/audit" className="text-[13px] font-semibold hover:underline">All</Link>}>

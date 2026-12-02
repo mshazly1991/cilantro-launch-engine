@@ -7,7 +7,7 @@ import { portfolioMix, TARGET_MIX } from "@/lib/rules/mix";
 import { marginPct } from "@/lib/rules/cost";
 import { canCreateLaunch } from "@/lib/rules/permissions";
 import { GATE_STATUS_LABEL, TIER_INFO } from "@/lib/labels";
-import { GATE_NAME, nextGate } from "@/lib/rules/gates";
+import { gateTitle, nextGate } from "@/lib/rules/gates";
 import { pct } from "@/lib/format";
 import { buttonClass, CategoryChip, FinanceChip, StageChip, TierBadge } from "@/components/ui";
 import { financeStatus } from "@/lib/agents/finance";
@@ -126,7 +126,7 @@ export default async function PortfolioPage() {
                 const st = g && l.gates?.[g];
                 return g && st && l.stage !== "stopped" && l.stage !== "retired" ? (
                   <p className="mt-3 text-sm">
-                    <span className="text-muted">Next:</span> <b>Gate {g.slice(1)} · {GATE_NAME[g]}</b>{" "}
+                    <span className="text-muted">Next:</span> <b>{gateTitle(g)}</b>{" "}
                     <span className="text-muted">· {GATE_STATUS_LABEL[st.status]}</span>
                   </p>
                 ) : null;

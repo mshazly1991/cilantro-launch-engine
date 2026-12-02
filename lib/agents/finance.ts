@@ -23,7 +23,7 @@ export function runFinanceCheck(spec: Spec, band: CategoryLimits): FinanceResult
     {
       label: "Gross margin",
       ok: margin >= band.minMarginPct,
-      detail: `${pct(margin)} against a minimum of ${pct(band.minMarginPct, 0)}`,
+      detail: `${pct(margin)} against a minimum of ${pct(band.minMarginPct, 0)} (on the price without 14% VAT)`,
     },
     {
       label: "Price band",

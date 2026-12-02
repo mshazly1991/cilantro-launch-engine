@@ -6,6 +6,8 @@ import {
   GATE_NAME,
   GATES,
   gateChecks,
+  gateShort,
+  gateTitle,
   nextGate,
   PROPOSALS,
   requiredSeats,
@@ -63,6 +65,7 @@ export function GatesPanel({
   const onMenu = launch.stage === "rollout" || launch.stage === "sustain";
   const settled = launch.stage === "stopped" || launch.stage === "retired" || (onMenu && !next);
   const focus: GateId = next ?? (onMenu || launch.stage === "retired" ? "G4" : "G3");
+  const tier3 = launch.tier === 3;
   const options = PROPOSALS[focus];
   const st = gates[focus];
   const seats = requiredSeats(focus, launch.tier);
@@ -76,12 +79,12 @@ export function GatesPanel({
   return (
     <Card>
       {/* Tracker */}
-      <ol className="mb-6 grid grid-cols-4 gap-2">
+      <ol className="mb-6 grid grid-cols-5 gap-2">
         {GATES.map((g) => (
           <li key={g} className="flex flex-col items-center gap-2 text-center">
-            <Diamond status={gates[g].status} current={g === focus && !settled} />
+            <Diamond status={gates[g]?.status ?? "not_started"} current={g === focus && !settled} />
             <span className={`text-[12px] leading-tight sm:text-[13px] ${g === focus ? "font-bold" : "text-muted"}`}>
-              Gate {g.slice(1)}
+              {gateShort(g)}
               <span className="hidden sm:block">{GATE_NAME[g]}</span>
             </span>
           </li>
@@ -91,7 +94,9 @@ export function GatesPanel({
       {settled ? (
         <p className="font-semibold">
           {launch.stage === "stopped"
-            ? "This launch was stopped at Gate 3. Its history is in the audit log."
+            ? gates.G3.approvals.length === 0 && gates.G3.proposal === "stop"
+              ? "Stopped early: the stop rule was hit and Ops Excellence confirmed. Its history is in the audit log."
+              : "This launch was stopped at Gate 3. Its history is in the audit log."
             : launch.stage === "retired"
               ? "Taken off the menu at Gate 4. Its history is in the audit log."
               : "Kept on the menu after the Day-90 review. No more gates; it stays in the monthly portfolio review."}
@@ -100,9 +105,7 @@ export function GatesPanel({
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-2xl">
-                Gate {focus.slice(1)} · {GATE_NAME[focus]}
-              </h2>
+              <h2 className="text-2xl">{gateTitle(focus)}</h2>
               <span className={`rounded-full px-3 py-1 text-[13px] font-semibold ${STATUS_STYLE[st.status]}`}>
                 {GATE_STATUS_LABEL[st.status]}
               </span>
@@ -145,16 +148,19 @@ export function GatesPanel({
             {focus === "G4" && menuProposal && (
               <p className="mt-3 text-sm">
                 The Portfolio agent proposes <b>{menuProposal.toUpperCase()}</b>. The Launch Owner may propose something else, with
-                a reason. Ops Excellence, Finance and the CEO decide.
+                a reason. The council decides at the monthly portfolio review{tier3 ? ", with the CEO" : ""}.
               </p>
             )}
           </div>
 
           <div>
             <h3 className="font-sans! text-[13px] font-semibold text-muted">
-              Who decides · Tier {launch.tier}. The Launch Owner proposes and never approves.
+              Who decides · Tier {launch.tier}.{" "}
+              {seats.length === 0
+                ? "Tier 1: the Launch Owner commits alone; the agents' checks still apply."
+                : "The Launch Owner proposes and never approves."}
             </h3>
-            <ul className="mt-2 divide-y divide-hairline rounded-xl bg-cream px-4">
+            <ul className={`mt-2 divide-y divide-hairline rounded-xl bg-cream px-4 ${seats.length === 0 ? "hidden" : ""}`}>
               {seats.map((role) => {
                 const s = seatStatus(st, role);
                 const a = s.approval;
@@ -224,7 +230,9 @@ export function GatesPanel({
                     </>
                   )}
                   <button className={buttonClass}>
-                    {st.status === "vetoed" ? "Resubmit" : "Submit"} Gate {focus.slice(1)} for decision
+                    {focus === "G0" && seats.length === 0
+                      ? "Commit to develop"
+                      : `${st.status === "vetoed" ? "Resubmit" : "Submit"} ${focus === "G0" ? "the bet" : `Gate ${focus.slice(1)}`} for decision`}
                   </button>
                 </form>
               ) : user.role === "launch_owner" && !open && st.status !== "passed" ? (

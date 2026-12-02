@@ -1,14 +1,21 @@
-import { advancePilotClockAction, generateMemoAction } from "@/app/actions";
+import { advancePilotClockAction, confirmEarlyStopAction, generateMemoAction } from "@/app/actions";
+import { canConfirmEarlyStop } from "@/lib/rules/closeout";
 import { aiConnected, agentModel } from "@/lib/agents/claude";
 import { getUser } from "@/lib/data/store";
 import { dateTime } from "@/lib/format";
 import { METRIC_LABEL } from "@/lib/labels";
-import { canAdvanceClock, canRequestMemo, EARLY_CALL_DAY, type Readout } from "@/lib/rules/pilot";
+import { canAdvanceClock, canRequestMemo, EARLY_CALL_DAY, PILOT_STATUS_LABEL, type PilotStatus, type Readout } from "@/lib/rules/pilot";
 import type { Launch, User } from "@/lib/types";
 import { buttonClass, Card, CardTitle, ghostButtonClass, Source } from "@/components/ui";
 import { LineChart } from "@/components/LineChart";
 import { Markdown } from "@/components/Markdown";
 import { PendingButton } from "@/components/PendingButton";
+
+const STATUS_STYLE: Record<PilotStatus, string> = {
+  on_track: "bg-butter text-teal ring-1 ring-hairline",
+  at_risk: "bg-orange text-cream",
+  stop_rule_hit: "bg-maroon text-cream",
+};
 
 const TEST = "#008C84";
 const CONTROL = "#BF5627";
@@ -16,7 +23,7 @@ const CONTROL = "#BF5627";
 function Status({ ok }: { ok: boolean }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+      className={`inline-flex h-fit shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${
         ok ? "bg-butter text-teal ring-1 ring-hairline" : "bg-maroon text-cream"
       }`}
     >
@@ -30,12 +37,22 @@ export function PilotReadoutCard({ launch, user, readout }: { launch: Launch; us
   const memo = launch.memo;
   const memoAllowed = canRequestMemo(user, launch, readout.daysRun);
   const clockAllowed = canAdvanceClock(user, launch);
+  const earlyStop = canConfirmEarlyStop(user, launch, readout);
   const memoCurrent = memo && memo.pilotDay === readout.daysRun;
   const unitsBar = launch.pilotDesign.thresholds.find((t) => t.metric === "units_per_store_day");
 
   return (
     <Card>
-      <CardTitle aside={<span className="text-[13px] font-semibold">Day {readout.daysRun} of {readout.durationDays}</span>}>
+      <CardTitle
+        aside={
+          <span className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+            {launch.stage === "pilot" && readout.daysRun > 0 && (
+              <span className={`rounded-full px-3 py-1 ${STATUS_STYLE[readout.status]}`}>{PILOT_STATUS_LABEL[readout.status]}</span>
+            )}
+            Day {readout.daysRun} of {readout.durationDays}
+          </span>
+        }
+      >
         Pilot Readout
       </CardTitle>
       <p className="mb-4 text-sm text-muted">
@@ -71,6 +88,33 @@ export function PilotReadoutCard({ launch, user, readout }: { launch: Launch; us
                 ? `· Fired on day ${readout.stop.triggeredOnDay}.`
                 : `· Not triggered (longest run ${readout.stop.longestRun} days).`}
           </p>
+
+          {/* W19: the agent flags the stop rule; Ops Excellence confirms the early stop. */}
+          {launch.stage === "pilot" && readout.stop.triggered && (
+            <div className="mt-3 rounded-xl bg-salmon/40 p-3 text-sm">
+              <p className="font-semibold text-maroon">Stop rule hit. Ops Excellence is asked to confirm the early stop.</p>
+              {earlyStop.ok ? (
+                <form action={confirmEarlyStopAction.bind(null, launch.id)} className="mt-2 space-y-2">
+                  <textarea name="reason" required minLength={10} maxLength={500} rows={2} className="w-full" placeholder="e.g. Complaints confirmed in store checks" />
+                  <button className={buttonClass}>Confirm early stop</button>
+                </form>
+              ) : (
+                <p className="mt-1 text-muted">{earlyStop.why}</p>
+              )}
+            </div>
+          )}
+
+          <h3 className="mt-5 font-sans! text-[13px] font-semibold text-muted">Scale conditions (computed by code)</h3>
+          <ul className="mt-2 grid gap-1.5 text-sm sm:grid-cols-2">
+            {readout.conditions.map((c) => (
+              <li key={c.label} className="flex gap-2">
+                <Status ok={c.ok} />
+                <span>
+                  <b>{c.label}.</b> <span className="text-muted">{c.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
 
           <div className="mt-5 grid gap-6 lg:grid-cols-2">
             <LineChart

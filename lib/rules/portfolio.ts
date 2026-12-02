@@ -23,14 +23,14 @@ export function daysLive(l: Launch, today: string): number {
   return Math.max(0, d + (l.liveClockOffsetDays ?? 0));
 }
 
-/** The next review day: 30, then 90; after a FIX at Day 90 or later, every 30 days. None after KEEP at 90 or KILL. */
+/** The next review day: Day 30, then Day 90. After a FIX, 30 days later. None after KEEP at Day 90 or KILL. */
 export function nextCheckpoint(l: Launch): number | undefined {
   if (!ON_MENU.includes(l.stage)) return undefined;
   const last = l.reviews?.[l.reviews.length - 1];
   if (!last) return CHECKPOINTS[0];
   if (last.decision === "kill") return undefined;
-  if (last.checkpoint < CHECKPOINTS[1]) return CHECKPOINTS[1];
-  return last.decision === "fix" ? last.checkpoint + 30 : undefined;
+  if (last.decision === "fix") return last.checkpoint + 30;
+  return last.checkpoint < CHECKPOINTS[1] ? CHECKPOINTS[1] : undefined;
 }
 
 export function reviewDue(l: Launch, today: string): boolean {

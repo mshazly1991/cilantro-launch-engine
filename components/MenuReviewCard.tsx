@@ -37,7 +37,8 @@ export function MenuReviewCard({ launch, user, assessment: a }: { launch: Launch
       ) : (
         <>
           <p className="mb-4 text-sm text-muted">
-            The Portfolio agent scores the product at Day 30 and Day 90 and proposes. Ops Excellence, Finance and the CEO decide at Gate 4.
+            The Portfolio agent scores the product at Day 30 and Day 90 (and 30 days after a FIX) and proposes. The council decides at
+            Gate 4{launch.tier === 3 ? ", with the CEO" : ""}.
             {a.checkpoint === undefined
               ? " No review is scheduled: it was kept after Day 90."
               : a.due

@@ -17,6 +17,12 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 - **Override:** only a user with role Finance, with a written reason; logged.
 - **Never:** sets the final price.
 
+### Ops capacity agent (rule-based) – checker with automatic block
+- **Input:** extra prep time at the station (seconds) and the equipment list.
+- **Checks:** prep time given and ≤ the quarter limit (90 s); no new equipment.
+- **Output:** PASS or BLOCK with the reasons. A block stops Spec lock.
+- **Override:** only Ops Excellence, with a written reason; logged. It lapses if prep time or equipment changes.
+
 ### Brief agent (LLM) – Level 1, draft
 - **Input:** the locked Launch Record.
 - **Output:** five team packs, each marked "AI draft":
@@ -31,14 +37,16 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 ### Pilot Readout agent – Level 3 for daily readout, Level 1 for the memo
 - **Input:** daily sales for test and control stores (simulated in MVP), complaints, audit scores, locked thresholds.
 - **Daily readout:** uplift vs control, attachment rate, progress vs target, stop-rule status.
-- **Scale memo (LLM):** result vs locked thresholds, recommendation (SCALE / ITERATE / STOP), **the strongest case against**, rollout and stock plan, data sources.
+- **Status:** On track, At risk, or Stop rule hit. On Stop rule hit, Ops Excellence confirms the early stop.
+- **Recommendation (computed by code, not the LLM):** SCALE only when units ≥ 95% of target, attachment ≥ target, test beats control, margin ≥ the Finance floor and complaints ≤ baseline; STOP if the stop rule fired; otherwise ITERATE.
+- **Scale memo (LLM):** result vs locked thresholds, the five conditions, recommendation, **the strongest case against**, risks, rollout and stock plan (60 days' cover), data sources.
 - **Never:** decides. The council decides at G3.
 
 ### Portfolio agent (rule-based, MVP-light) – Level 1
 - At Day 30 / Day 90: scores product vs targets; flags KEEP / FIX / KILL proposal; applies one-in-one-out warning.
 - As built (`lib/rules/portfolio.ts`): six measures, each pass / watch / fail with its source: sales vs forecast (fail under 70%), attachment, repeat buyers (fail under 15%), complaints per 1,000 (fail over 5), gross margin vs the Finance minimum, and net range growth after cannibalisation (fail below 0).
 - KILL if sales fail and either net growth or repeat fails, or 3+ measures fail. FIX on any fail or 2+ on watch. Otherwise KEEP. Always lists the case against.
-- **Never:** decides. Ops Excellence, Finance and the CEO decide at G4.
+- **Never:** decides. The council (Ops Excellence, Marcom, Quality; plus the CEO for Tier 3) decides at G4.
 
 ## Next agents (milestones 7 and 8)
 

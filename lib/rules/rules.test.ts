@@ -29,7 +29,10 @@ describe("tiering", () => {
     expect(computeTier(seedLaunch("L-001").spec, bandFor(seedLaunch("L-001"))).tier).toBe(1);
     expect(computeTier(seedLaunch("L-002").spec, bandFor(seedLaunch("L-002"))).tier).toBe(2);
     expect(computeTier(seedLaunch("L-003").spec, bandFor(seedLaunch("L-003"))).tier).toBe(3);
-    expect(computeTier(seedLaunch("L-004").spec, bandFor(seedLaunch("L-004"))).tier).toBe(1);
+    expect(computeTier(seedLaunch("L-004").spec, bandFor(seedLaunch("L-004"))).tier).toBe(3);
+    expect(computeTier(seedLaunch("L-007").spec, bandFor(seedLaunch("L-007"))).tier).toBe(3);
+    // Spec T7: the Premium Latte at 175 EGP sits in the band and is a Tier 1 variation.
+    expect(computeTier({ ...seedLaunch("L-007").spec, proposedPriceEgp: 175 }, bandFor(seedLaunch("L-007"))).tier).toBe(1);
   });
 
   it("moves 1 → 2 when an ingredient becomes new, and says why", () => {
@@ -70,10 +73,12 @@ describe("tiering", () => {
 });
 
 describe("cost", () => {
-  it("computes BOM cost and margin for Spice White Mocha", () => {
+  it("computes BOM cost and margin on the price without 14% VAT", () => {
     const spec = seedLaunch("L-001").spec;
     expect(bomCostEgp(spec)).toBe(26.8);
-    expect(marginPct(spec)).toBe(77.67);
+    expect(marginPct(spec)).toBe(74.54);
+    // Spec T7: cost 70, price 175 incl. VAT → net 153.51 → 54.4%.
+    expect(marginPct({ ...seedLaunch("L-007").spec, proposedPriceEgp: 175 })).toBeCloseTo(54.4, 1);
   });
 
   it("returns 0 margin without a price", () => {

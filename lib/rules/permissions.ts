@@ -19,3 +19,8 @@ export function canOverrideFinance(user: User): boolean {
 export function canEditLimits(user: User): boolean {
   return user.role === "finance";
 }
+
+/** The Admin assigns roles. Nobody else does, and the Admin never edits launch data. */
+export function canManageUsers(user: User): boolean {
+  return user.role === "admin";
+}

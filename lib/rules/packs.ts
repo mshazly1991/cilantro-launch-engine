@@ -84,6 +84,11 @@ export function canDecidePack(user: User, launch: Launch, team: PackTeam): Allow
   return { ok: true };
 }
 
+/** The reviewing team may edit the agent's draft before approving it; the edit is logged. Same rules as deciding. */
+export function canEditPack(user: User, launch: Launch, team: PackTeam): Allowed {
+  return canDecidePack(user, launch, team);
+}
+
 export function canRedraftPack(user: User, launch: Launch, team: PackTeam): Allowed {
   const pack = openPack(launch, team);
   if (!pack) return { ok: false, why: "There is no pack to redraft." };

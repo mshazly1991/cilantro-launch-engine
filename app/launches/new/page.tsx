@@ -46,11 +46,16 @@ export default async function NewLaunchPage() {
             <input name="price" type="number" min={1} step="0.5" required className="w-full" />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[13px] font-semibold">Short description</span>
+            <span className="mb-1 block text-[13px] font-semibold">The idea</span>
             <textarea name="description" rows={3} maxLength={500} className="w-full" />
           </label>
+          <label className="block">
+            <span className="mb-1 block text-[13px] font-semibold">Target customer</span>
+            <input name="targetCustomer" maxLength={200} className="w-full" placeholder="e.g. Students who want an afternoon pick-me-up" />
+          </label>
           <p className="text-sm text-muted">
-            You add ingredients and equipment next. The tiering agent sets the tier from them. Nobody picks it by hand.
+            The record starts in Find and bet. You add ingredients and equipment next; the tiering agent sets the tier from them. Nobody
+            picks it by hand. Then the bet decision commits it to Design.
           </p>
           <button className={buttonClass}>Create Launch Record</button>
         </form>

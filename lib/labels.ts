@@ -54,6 +54,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   it_erp: "IT / ERP",
   experiment_lead: "Experiment Lead",
   ceo: "Portfolio Owner (CEO)",
+  admin: "Admin",
 };
 
 export const TIER_INFO: Record<Tier, { name: string; decider: string; time: string }> = {

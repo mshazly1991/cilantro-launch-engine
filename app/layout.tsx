@@ -42,6 +42,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/audit" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Audit log
               </Link>
+              <Link href="/users" className="whitespace-nowrap text-sm font-semibold hover:underline">
+                Users
+              </Link>
             </nav>
             <ViewingAs options={options} currentId={user.id} />
           </div>

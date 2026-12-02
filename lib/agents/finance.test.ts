@@ -10,6 +10,8 @@ const check = (id: string) => {
   const l = seedLaunch(id);
   return runFinanceCheck(l.spec, limits[l.category]);
 };
+const latteAt = (price: number, spec: Partial<Spec> = {}) =>
+  runFinanceCheck({ ...seedLaunch("L-007").spec, proposedPriceEgp: price, ...spec }, limits.hot_beverage);
 
 describe("Finance agent", () => {
   it("passes Spice White Mocha, Kretze Pretzels and Cheesecake Range", () => {
@@ -18,11 +20,17 @@ describe("Finance agent", () => {
     expect(check("L-003").result).toBe("pass");
   });
 
-  it("blocks Fresh-baked Cookies on margin, with the numbers", () => {
-    const r = check("L-004");
+  it("spec T7: Premium Latte at 175 EGP blocks on margin after 14% VAT, with the numbers", () => {
+    const r = latteAt(175);
     expect(r.result).toBe("block");
-    expect(r.marginPct).toBe(56);
-    expect(failingReasons(r)).toBe("Gross margin: 56.0% against a minimum of 62%");
+    expect(r.marginPct).toBe(54.4);
+    expect(failingReasons(r)).toMatch(/^Gross margin: 54\.4% against a minimum of 65%/);
+  });
+
+  it("spec T2: Premium Latte at 250 EGP blocks on the price band", () => {
+    const r = check("L-007");
+    expect(r.result).toBe("block");
+    expect(r.items.find((i) => i.label === "Price band")?.ok).toBe(false);
   });
 
   it("blocks a price outside the band even with a good margin", () => {
@@ -39,7 +47,7 @@ describe("Finance agent", () => {
 });
 
 describe("Finance override", () => {
-  const blocked = check("L-004");
+  const blocked = latteAt(175);
   const override = {
     userId: "u-finance",
     reason: "Traffic driver",
@@ -54,15 +62,15 @@ describe("Finance override", () => {
   });
 
   it("lapses when the price changes", () => {
-    const l = seedLaunch("L-004");
-    const next = runFinanceCheck({ ...l.spec, proposedPriceEgp: 52 }, limits.bakery);
+    const next = latteAt(180);
     expect(next.result).toBe("block");
     expect(overrideStillApplies(override, next)).toBe(false);
   });
 
   it("is not needed once the check passes", () => {
-    const l = seedLaunch("L-004");
-    const next = runFinanceCheck({ ...l.spec, proposedPriceEgp: 65 }, limits.bakery);
+    // Spec T2: a cheaper build (cost 40 EGP) at 175 EGP clears the 65% floor.
+    const cheaper = seedLaunch("L-007").spec.ingredients.map((i) => (i.unit === "g" ? { ...i, unitCostEgp: 0.83334 } : i));
+    const next = latteAt(175, { ingredients: cheaper });
     expect(next.result).toBe("pass");
     expect(overrideStillApplies(override, next)).toBe(false);
   });

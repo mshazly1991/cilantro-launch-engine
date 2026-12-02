@@ -9,13 +9,18 @@ import type {
   AuditEvent,
   Category,
   CategoryLimits,
+  CloseOutTask,
   Launch,
   Limits,
   QuarterLimits,
+  Role,
   Spec,
   Store,
   User,
 } from "@/lib/types";
+import { canOverrideCapacity, capacitySignature, DEFAULT_MAX_PREP_SECONDS, runCapacityCheck } from "@/lib/rules/capacity";
+import { canCompleteCloseOut, canConfirmEarlyStop, canPublish, closeOutTasks, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
+import { canCreateLaunch, canManageUsers } from "@/lib/rules/permissions";
 import { computeTier } from "@/lib/rules/tier";
 import { failingReasons, overrideStillApplies, runFinanceCheck } from "@/lib/agents/finance";
 import {
@@ -24,15 +29,16 @@ import {
   canPropose,
   emptyGates,
   evaluateGate,
-  GATE_NAME,
   gateChecks,
+  gateTitle,
   PROPOSALS,
   pilotDesignAccess,
   requiredSeats,
+  thresholdsLocked,
   type GateContext,
 } from "@/lib/rules/gates";
 import type { GateId, GateProposal, PackTeam, PilotDesign } from "@/lib/types";
-import { canDecidePack, canGeneratePacks, canRedraftPack, PACK_TEAM_LABEL, teamsToDraft } from "@/lib/rules/packs";
+import { canDecidePack, canEditPack, canGeneratePacks, canRedraftPack, PACK_TEAM_LABEL, teamsToDraft } from "@/lib/rules/packs";
 import { draftPack, type BriefFacts, type PackDraft } from "@/lib/agents/brief";
 import { buildReadout, canAdvanceClock, canRequestMemo, todayIso, type Readout } from "@/lib/rules/pilot";
 import { draftMemo } from "@/lib/agents/readout";
@@ -70,8 +76,14 @@ const nowIso = () => new Date().toISOString();
 const newId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+/** Every entry records the actor's role at the time (a person's role, or "agent" / "system"). */
 function event(e: Omit<AuditEvent, "id" | "at">, at = nowIso()): AuditEvent {
-  return { id: newId("ev"), at, ...e };
+  const role: AuditEvent["role"] = e.actor.startsWith("user:")
+    ? g.__launchDb?.users.find((u) => `user:${u.id}` === e.actor)?.role ?? (seedFile as unknown as SeedFile).users.find((u) => `user:${u.id}` === e.actor)?.role
+    : e.actor.startsWith("agent:")
+      ? "agent"
+      : "system";
+  return { id: newId("ev"), at, role, ...e };
 }
 
 function fromSeed(): Db {
@@ -93,7 +105,10 @@ function fromSeed(): Db {
     return launch;
   });
   const d: Db = { launches, stores: seed.stores, users: seed.users, limits, audit };
-  for (const l of launches) refreshFinance(d, l);
+  for (const l of launches) {
+    refreshFinance(d, l);
+    refreshCapacity(d, l);
+  }
   return d;
 }
 
@@ -124,6 +139,19 @@ function db(): Db {
       initGates(loaded, l);
       changed = true;
     }
+    // Spec alignment: bet decision (G0), Ops capacity agent, separate threshold lock.
+    if (!l.gates!.G0) {
+      l.gates!.G0 = { gate: "G0", status: l.stage === "find" ? "not_started" : "passed", round: 0, approvals: [] };
+      changed = true;
+    }
+    if (!l.capacityCheck) {
+      refreshCapacity(loaded, l);
+      changed = true;
+    }
+    if (l.lockedAt && !l.thresholdsLockedAt) {
+      l.thresholdsLockedAt = l.lockedAt;
+      changed = true;
+    }
   }
   if (changed) save(loaded);
   return loaded;
@@ -132,9 +160,14 @@ function db(): Db {
 /** Launches already past Gate 2 in the sample data get their gate history and lock. */
 function initGates(d: Db, l: Launch) {
   l.gates = emptyGates();
+  if (l.stage !== "find") {
+    l.gates.G0.status = "passed";
+    l.gates.G0.decidedAt = l.createdAt;
+  }
   if (["pilot", "rollout", "sustain"].includes(l.stage)) {
     const onMenu = l.stage !== "pilot";
     l.lockedAt = l.lockedAt ?? l.createdAt;
+    l.thresholdsLockedAt = l.lockedAt;
     for (const g of onMenu ? (["G1", "G2", "G3"] as const) : (["G1", "G2"] as const)) {
       l.gates[g].status = "passed";
       l.gates[g].decidedAt = l.createdAt;
@@ -234,6 +267,66 @@ function refreshFinance(d: Db, launch: Launch) {
   };
 }
 
+const maxPrep = (d: Db) => d.limits.quarter.maxPrepSeconds ?? DEFAULT_MAX_PREP_SECONDS;
+
+/** Ops capacity agent run. Logs when the result changes; an override lapses when prep time or equipment moves. */
+function refreshCapacity(d: Db, launch: Launch) {
+  const prev = launch.capacityCheck;
+  const next = runCapacityCheck(launch.spec, maxPrep(d));
+  const sig = capacitySignature(launch.spec);
+  const keep = prev?.override && next.result === "block" && prev.override.signature === sig ? prev.override : undefined;
+  if (prev?.override && !keep) {
+    d.audit.push(
+      event({
+        actor: "agent:capacity",
+        action: "Ops capacity override no longer applies",
+        launchId: launch.id,
+        recordVersion: launch.version,
+        details: next.result === "pass" ? "The launch now passes on its own" : "Prep time or equipment changed since the override",
+      }),
+    );
+  }
+  const summary = (c: { items: { ok: boolean; label: string; detail: string }[] }) =>
+    c.items.filter((i) => !i.ok).map((i) => `${i.label}: ${i.detail}`).join("; ");
+  if (!prev || prev.result !== next.result || summary(prev) !== summary(next)) {
+    d.audit.push(
+      event({
+        actor: "agent:capacity",
+        action: next.result === "pass" ? "Ops capacity check passed" : "Ops capacity check blocked",
+        launchId: launch.id,
+        recordVersion: launch.version,
+        details: next.result === "pass" ? `Prep ${launch.spec.prepSeconds ?? 0} seconds, no new equipment` : summary(next),
+      }),
+    );
+  }
+  launch.capacityCheck = { ...next, recordVersion: launch.version, checkedAt: nowIso(), override: keep };
+}
+
+/** Integrity rule 8: only an Ops Excellence person overrides the Ops capacity agent, with a reason. */
+export function overrideCapacity(launchId: string, user: User, reason: string): Launch {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  if (!canOverrideCapacity(user)) throw new Error("Only Ops Excellence can override an Ops capacity block.");
+  const check = launch.capacityCheck;
+  if (!check || check.result !== "block") throw new Error("There is no capacity block to override.");
+  if (check.override) throw new Error("This block is already overridden.");
+  if (reason.trim().length < 10) throw new Error("Write a reason of at least 10 characters.");
+  check.override = { userId: user.id, reason: reason.trim(), at: nowIso(), recordVersion: launch.version, signature: capacitySignature(launch.spec) };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Overrode Ops capacity block",
+      launchId,
+      recordVersion: launch.version,
+      details: check.items.filter((i) => !i.ok).map((i) => `${i.label}: ${i.detail}`).join("; "),
+      reason: reason.trim(),
+    }),
+  );
+  save(d);
+  return launch;
+}
+
 /** Finance person overrides a Finance agent block. Permission is checked by the caller. */
 export function overrideFinance(launchId: string, user: User, reason: string): Launch {
   const d = db();
@@ -301,6 +394,7 @@ function applyChange(
   const d = db();
   const launch = d.launches.find((l) => l.id === launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
+  if (user.role === "admin") throw new Error("The Admin manages users and roles, never launch data.");
   // Integrity rule 2: the record is frozen after Spec lock (enforced here, not only in the UI).
   if (launch.lockedAt && !opts.allowLocked) throw new Error("This record is locked at Spec lock.");
   const details = change(launch);
@@ -309,20 +403,23 @@ function applyChange(
   d.audit.push(event({ actor: `user:${user.id}`, action, launchId, recordVersion: launch.version, details, reason: opts.reason }));
   retier(d, launch);
   refreshFinance(d, launch);
+  refreshCapacity(d, launch);
 
-  // Any change to the record restarts an open Gate 1 review: approvals were given for the old version.
-  const g1 = launch.gates?.G1;
-  if (g1 && (g1.status === "in_review" || g1.status === "vetoed" || g1.status === "waiting_exception")) {
-    g1.status = "not_started";
-    d.audit.push(
-      event({
-        actor: "system",
-        action: "Gate 1 review restarted",
-        launchId,
-        recordVersion: launch.version,
-        details: "The record changed, so earlier decisions no longer apply. The Launch Owner resubmits.",
-      }),
-    );
+  // Any change to the record restarts an open bet or Gate 1 review: approvals were given for the old version.
+  for (const gid of ["G0", "G1"] as const) {
+    const st = launch.gates?.[gid];
+    if (st && (st.status === "in_review" || st.status === "vetoed" || st.status === "waiting_exception")) {
+      st.status = "not_started";
+      d.audit.push(
+        event({
+          actor: "system",
+          action: `${gateTitle(gid)} review restarted`,
+          launchId,
+          recordVersion: launch.version,
+          details: "The record changed, so earlier decisions no longer apply. The Launch Owner resubmits.",
+        }),
+      );
+    }
   }
   save(d);
   return launch;
@@ -342,7 +439,7 @@ export function updatePilotDesign(
   const access = pilotDesignAccess(user, launch);
   if (access === "none") {
     throw new Error(
-      launch.lockedAt
+      thresholdsLocked(launch)
         ? "Pilot targets are locked at Spec lock. Only the CEO can change them, with a reason."
         : "Only a Launch Owner or the Experiment Lead edits the pilot design.",
     );
@@ -388,7 +485,7 @@ function findLaunch(d: Db, launchId: string): Launch & { gates: NonNullable<Laun
   return launch as Launch & { gates: NonNullable<Launch["gates"]> };
 }
 
-const gateLabel = (g: GateId) => `Gate ${g.slice(1)} · ${GATE_NAME[g]}`;
+const gateLabel = gateTitle;
 
 export function proposeGate(launchId: string, user: User, gate: GateId, proposal?: GateProposal, reason?: string) {
   const d = db();
@@ -509,31 +606,51 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
   st.decidedAt = nowIso();
   d.audit.push(event({ actor: "system", action: `${gateLabel(gate)} passed`, details: `All seats cleared: ${seats.join(", ")}`, ...base }));
 
-  if (gate === "G1") {
+  if (gate === "G0") {
+    launch.stage = "design";
+    d.audit.push(event({ actor: "system", action: "Committed to develop", details: "The launch moves to Design.", ...base }));
+  } else if (gate === "G1") {
     launch.lockedAt = nowIso();
+    launch.thresholdsLockedAt ??= launch.lockedAt;
     launch.stage = "prepare";
     d.audit.push(event({ actor: "system", action: "Spec locked", details: "Recipe, price, pilot targets, control stores and stop rule are now frozen.", ...base }));
   } else if (gate === "G2") {
     launch.stage = "pilot";
     if (launch.pilotDesign) launch.pilotDesign.startDate = nowIso().slice(0, 10);
     d.audit.push(event({ actor: "system", action: "Pilot is live", details: "Test stores start today.", ...base }));
+    notifyStores(d, launch, launch.pilotDesign?.testStoreIds ?? [], `${launch.name} pilot starts today. Training and materials are in the packs.`);
   } else if (gate === "G3") {
     if (st.proposal === "scale") {
       launch.stage = "rollout";
       launch.rolloutStartedAt = nowIso();
+      notifyStores(d, launch, d.stores.map((s) => s.id), `${launch.name} is rolling out, one area a week. Training and materials are released.`);
     } else if (st.proposal === "stop") {
-      launch.stage = "stopped";
+      stopLaunch(d, launch, "stopped");
     } else {
-      // Iterate: back to Design with a fresh set of gates; history stays in the audit log.
+      // Iterate: back to Design as a new version, with a fresh set of gates; history stays in the audit log.
+      // The recipe reopens, but pilot targets stay locked: only the CEO changes them (integrity rule 2).
       launch.stage = "design";
+      launch.version += 1;
       launch.lockedAt = undefined;
-      launch.gates = emptyGates();
+      const g0 = launch.gates.G0;
+      launch.gates = { ...emptyGates(), G0: g0 };
       launch.packs = undefined; // packs are redrafted after the next Spec lock
       launch.memo = undefined;
       launch.pilotClockOffsetDays = undefined;
+      launch.published = undefined;
+      if (launch.pilotDesign) launch.pilotDesign.startDate = "";
     }
     d.audit.push(
-      event({ actor: "system", action: `Decision: ${String(st.proposal).toUpperCase()}`, details: `Launch moves to ${launch.stage}.`, ...base }),
+      event({
+        actor: "system",
+        action: `Decision: ${String(st.proposal).toUpperCase()}`,
+        details:
+          st.proposal === "iterate"
+            ? `Back to Design as version ${launch.version}. Pilot targets stay locked; only the CEO can change them.`
+            : `Launch moves to ${launch.stage}.`,
+        ...base,
+        recordVersion: launch.version,
+      }),
     );
   } else if (gate === "G4") {
     const decision = st.proposal as MenuDecision;
@@ -543,7 +660,8 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
       ...(launch.reviews ?? []),
       { checkpoint, daysLive: assessment.daysLive, decision, agentProposal: assessment.proposal, at: nowIso() },
     ];
-    launch.stage = decision === "kill" ? "retired" : "sustain";
+    if (decision === "kill") stopLaunch(d, launch, "retired");
+    else launch.stage = "sustain";
     // Another review ahead (Day 90, or a follow-up after FIX): the gate reopens for it.
     if (decision !== "kill" && nextCheckpoint(launch) !== undefined) st.status = "not_started";
     const next = nextCheckpoint(launch);
@@ -561,6 +679,117 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
       }),
     );
   }
+}
+
+/** Stores are told by the system; each notice is logged. */
+function notifyStores(d: Db, launch: Launch, storeIds: string[], message: string) {
+  const names = storeIds.map((id) => d.stores.find((s) => s.id === id)?.name ?? id);
+  d.audit.push(
+    event({
+      actor: "system",
+      action: `Stores notified (${names.length})`,
+      launchId: launch.id,
+      recordVersion: launch.version,
+      details: `${message} Sent to: ${names.join(", ")}.`,
+    }),
+  );
+}
+
+/** W24: Stop (Gate 3) or Kill (Gate 4). Status changes now; IT and Supply Chain get their close-out tasks; stores are told. */
+function stopLaunch(d: Db, launch: Launch, stage: "stopped" | "retired") {
+  const at = nowIso();
+  launch.stage = stage;
+  launch.closeOut = closeOutTasks(at);
+  const stores = stage === "stopped" ? [...(launch.pilotDesign?.testStoreIds ?? [])] : d.stores.map((s) => s.id);
+  notifyStores(d, launch, stores, `${launch.name} is coming off the menu. Stop selling it today.`);
+  d.audit.push(
+    event({
+      actor: "system",
+      action: "Close-out tasks created",
+      launchId: launch.id,
+      recordVersion: launch.version,
+      details: launch.closeOut.map((t) => `${t.label} (${t.role === "it_erp" ? "IT" : "Supply Chain"}, by ${t.dueDate})`).join("; "),
+    }),
+  );
+}
+
+/** IT or Supply Chain marks its close-out task done. */
+export function completeCloseOut(launchId: string, user: User, key: CloseOutTask["key"]) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canCompleteCloseOut(user, launch, key);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const task = launch.closeOut!.find((t) => t.key === key)!;
+  task.doneBy = user.id;
+  task.doneAt = nowIso();
+  d.audit.push(event({ actor: `user:${user.id}`, action: `Done: ${task.label}`, launchId, recordVersion: launch.version, details: `Due ${task.dueDate}` }));
+  save(d);
+}
+
+/** IT confirms the product is set up on its channels for the pilot stores (the Setup agent does this in milestone 8). */
+export function publishProduct(launchId: string, user: User) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canPublish(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  launch.published = { userId: user.id, at: nowIso(), channels: PUBLISH_CHANNELS };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Published the product",
+      launchId,
+      recordVersion: launch.version,
+      details: `${PUBLISH_CHANNELS.join(", ")}, for the pilot stores ${launch.pilotDesign?.testStoreIds.join(", ") ?? ""}`,
+    }),
+  );
+  const g2 = launch.gates?.G2;
+  if (g2 && g2.status === "in_review") settleGate(d, launch as Launch & { gates: NonNullable<Launch["gates"]> }, "G2");
+  save(d);
+}
+
+/** W19: the stop rule fired; Ops Excellence confirms the early stop. Logged with a reason. */
+export function confirmEarlyStop(launchId: string, user: User, reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const readout = buildReadout(launch, todayIso(), minMargin(d, launch));
+  const allowed = canConfirmEarlyStop(user, launch, readout);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (reason.trim().length < 10) throw new Error("Give a reason of at least 10 characters.");
+  const g3 = launch.gates.G3;
+  g3.status = "passed";
+  g3.proposal = "stop";
+  g3.proposedBy = user.id;
+  g3.proposalReason = reason.trim();
+  g3.decidedAt = nowIso();
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Confirmed early stop",
+      launchId,
+      recordVersion: launch.version,
+      details: `The stop rule fired on pilot day ${readout.stop.triggeredOnDay}: "${launch.pilotDesign?.stopRule}"`,
+      reason: reason.trim(),
+    }),
+  );
+  stopLaunch(d, launch, "stopped");
+  save(d);
+}
+
+// ---------- users and roles (Admin only) ----------
+
+export function setUserRole(admin: User, userId: string, role: Role) {
+  const d = db();
+  if (!canManageUsers(admin)) throw new Error("Only the Admin assigns roles.");
+  const u = d.users.find((x) => x.id === userId);
+  if (!u) throw new Error("User not found.");
+  if (u.id === admin.id) throw new Error("You can't change your own role.");
+  if (u.role === role) return;
+  const before = u.role;
+  u.role = role;
+  d.audit.push(event({ actor: `user:${admin.id}`, action: "Changed a role", details: `${u.name}: ${before} → ${role}` }));
+  save(d);
 }
 
 // ---------- on the menu: Day-30/90 reviews ----------
@@ -690,6 +919,33 @@ export function decidePack(launchId: string, user: User, team: PackTeam, decisio
   save(d);
 }
 
+/** The reviewing team edits the agent's draft before approving it. The edit is logged; approval is a separate step. */
+export function editPack(launchId: string, user: User, team: PackTeam, content: string) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canEditPack(user, launch, team);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const text = content.trim();
+  if (text.length < 20) throw new Error("The pack can't be shorter than 20 characters.");
+  const pack = launch.packs![team]!;
+  if (pack.content === text) return;
+  const before = pack.content.length;
+  pack.content = text;
+  pack.editedBy = user.id;
+  pack.editedAt = nowIso();
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Edited ${PACK_TEAM_LABEL[team]} pack`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Draft ${pack.draftNumber}: ${before} → ${text.length} characters`,
+    }),
+  );
+  save(d);
+}
+
 /** Launch Owner or the team asks the agent for a new draft; the team's note is passed to the agent. */
 export async function redraftPack(launchId: string, user: User, team: PackTeam) {
   const d = db();
@@ -707,10 +963,13 @@ export async function redraftPack(launchId: string, user: User, team: PackTeam) 
 
 // ---------- pilot readout and Gate 3 memo ----------
 
+const minMargin = (d: Db, launch: Launch) => d.limits.categories[launch.category].minMarginPct;
+
 export function getReadout(launchId: string): Readout {
-  const launch = getLaunch(launchId);
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
-  return buildReadout(launch, todayIso());
+  return buildReadout(launch, todayIso(), minMargin(d, launch));
 }
 
 /** Launch Owner or Experiment Lead asks the Pilot Readout agent for the Gate 3 memo. */
@@ -718,11 +977,11 @@ export async function generateMemo(launchId: string, user: User) {
   const d = db();
   const launch = d.launches.find((l) => l.id === launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
-  const readout = buildReadout(launch, todayIso());
+  const readout = buildReadout(launch, todayIso(), minMargin(d, launch));
   const allowed = canRequestMemo(user, launch, readout.daysRun);
   if (!allowed.ok) throw new Error(allowed.why);
   const draft = await draftMemo(launch, readout, d.stores);
-  if (buildReadout(launch, todayIso()).daysRun !== readout.daysRun) throw new Error("The pilot moved on while the agent was writing. Try again.");
+  if (buildReadout(launch, todayIso(), minMargin(d, launch)).daysRun !== readout.daysRun) throw new Error("The pilot moved on while the agent was writing. Try again.");
   launch.memo = {
     content: draft.content,
     source: draft.source,
@@ -776,9 +1035,11 @@ export interface NewLaunchInput {
   category: Category;
   description: string;
   proposedPriceEgp: number;
+  targetCustomer: string;
 }
 
 export function createLaunch(user: User, input: NewLaunchInput): Launch {
+  if (!canCreateLaunch(user)) throw new Error("Only a Launch Owner can start a new launch.");
   const d = db();
   const maxNum = d.launches.reduce((m, l) => Math.max(m, Number(l.id.replace(/\D/g, "")) || 0), 0);
   const id = `L-${String(maxNum + 1).padStart(3, "0")}`;
@@ -793,6 +1054,8 @@ export function createLaunch(user: User, input: NewLaunchInput): Launch {
     standards: [],
     shelfLifeHours: 0,
     forecastUnitsPerStorePerDay: 0,
+    targetCustomer: input.targetCustomer,
+    prepSeconds: 0,
   };
   const t = computeTier(spec, d.limits.categories[input.category]);
   const at = nowIso();
@@ -801,7 +1064,7 @@ export function createLaunch(user: User, input: NewLaunchInput): Launch {
     name: input.name,
     category: input.category,
     ownerId: user.id,
-    stage: "design",
+    stage: "find",
     gates: emptyGates(),
     spec,
     tier: t.tier,
@@ -816,14 +1079,20 @@ export function createLaunch(user: User, input: NewLaunchInput): Launch {
     event({ actor: "agent:tiering", action: `Set tier ${t.tier}`, launchId: id, recordVersion: 1, details: t.reasons.join("; ") }, at),
   );
   refreshFinance(d, launch);
+  refreshCapacity(d, launch);
   save(d);
   return launch;
 }
 
-/** Demo helper: wipe local data and reload the sample launches. */
+/** Demo helper: reload the sample launches. The audit log is append-only, so earlier entries are kept. */
 export function resetToSample(user: User) {
+  const old = g.__launchDb?.audit ?? [];
   const fresh = fromSeed();
-  fresh.audit.push(event({ actor: `user:${user.id}`, action: "Reset demo data", details: "Reloaded the sample launches" }));
+  fresh.audit = [
+    ...old,
+    event({ actor: `user:${user.id}`, action: "Reset demo data", details: "Reloaded the sample launches. Earlier log entries are kept." }),
+    ...fresh.audit,
+  ];
   g.__launchDb = fresh;
   save(fresh);
 }
