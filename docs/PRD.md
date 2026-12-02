@@ -43,9 +43,30 @@ Targets: ~73 days → ~35 days to all stores for new products; ~7 days to pilot 
 
 ## Out of scope (later)
 
-Real login/SSO, Supabase, Zaki/Odoo/Talabat integrations, real photo and complaint feeds, deployment hardening.
+Real login/SSO, Supabase and Slack notifications (planned as milestone 11), Zaki/Odoo/Talabat integrations, real photo and complaint feeds, deployment hardening.
 
 The seven next agents (Scout, Formulator, Forecaster, Studio, Setup, Guardian, Station copilot) are planned as milestones 7 and 8, on sample data first. See `docs/build-plan.md` and `docs/agents.md`.
+
+## Notifications (milestones 10 and 11)
+
+People shouldn't have to hunt for what needs them; today the old relay lost days to hand-offs nobody noticed.
+
+1. **"Waiting for you" in the app (milestone 10):** one list per user of every item that needs their action, each with a link to the exact screen:
+   - a pack to approve or redraft;
+   - a gate seat to decide;
+   - a Finance block to review (Finance only);
+   - a council veto or deadlock for the CEO;
+   - changes asked on the owner's pack;
+   - ideas waiting for the monthly council pick;
+   - a Setup change list for IT;
+   - an open Guardian flag for its team.
+
+   Works with the "Viewing as" switcher.
+2. **Slack (milestone 11, after real logins):** a Cilantro Slack app, installed by a Cilantro Slack admin, with each Slack user mapped to one app user.
+   - **Direct messages:** one for each new "Waiting for you" item, with an **Open** button into the app, e.g. "Gate 2 · Go-live is waiting for your decision".
+   - **Monthly digest:** a post in the Launch Council channel with the top Scout idea cards.
+   - **Approvals stay in the app,** never in Slack, so written reasons, the audit log and maker ≠ checker stay in one place. Approve buttons in Slack are a possible later item, only after secure identity mapping.
+   - **Logged:** every notification sent goes in the audit log.
 
 ## Success for the demo
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Plan: notifications (2026-12-02)
+
+- Docs only. Build plan gains milestone 10 ("Waiting for you", an in-app list of every item needing the viewer's action, with the rules in `lib/rules/waiting.ts`) and milestone 11 (real logins, then Slack DMs with an Open button and a monthly Launch Council digest; approvals stay in the app). PRD and data model updated (WaitingItem, Notification, SlackLink).
+
 ## Fix: measurable standards can be added (2026-12-02)
 
 - Gate 1 needs at least one measurable standard, but the launch page had no way to add one, so new launches (such as those picked from the Idea Inbox) couldn't reach Spec lock.
