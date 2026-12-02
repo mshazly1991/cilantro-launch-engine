@@ -3,7 +3,7 @@
 ## Milestone 9: Share (2026-12-02)
 
 - README rewritten: status, run steps, optional Claude key, checks, a 12-step demo walkthrough by role, and how to host a shared demo. It also explains why a serverless host can't keep changes until the Supabase data layer lands.
-- Not published anywhere yet: the hosting choice is open.
+- Hosting decision: the shared demo runs on an office machine on the Cilantro network until the Supabase data layer lands. The README has the steps and a new `npm run start:office` script, which serves the production build on port 3000 for the network. Tested on this machine through its network address. Other machines also need the firewall step, which wasn't tested from a second device.
 
 ## Milestone 8: Rollout agents (2026-12-02)
 

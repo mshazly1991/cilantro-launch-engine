@@ -86,14 +86,41 @@ Sample launches are already at most stages, so you can jump to any step: Spice W
 
 ## Hosting a Shared Demo
 
-The app saves to a local file (`data/db.json`), so it needs a host with a writable disk: a laptop or office machine running `npm run build` then `npm start`, or a small server or container with a persistent disk. Serverless hosts such as Vercel can show the pages but can't keep changes until the Supabase data layer replaces the JSON file.
+The app saves to a local file (`data/db.json`), so it needs a host with a writable disk. Serverless hosts such as Vercel can show the pages but can't keep changes until the Supabase data layer replaces the JSON file. For now the shared demo runs on an office machine on the Cilantro network.
 
-```powershell
-npm run build
-```
+### On the Office Machine (Windows)
 
-```powershell
-npm start
-```
+1. Install Node.js 20 or newer and copy or clone this project. If you want Claude, add `.env.local` as above.
+2. Install and build once (again after every update):
 
-Set `ANTHROPIC_API_KEY` in the host's environment, never in the code. Anyone with the link can switch roles, so share it only with the launch teams until real sign-in is built.
+   ```powershell
+   npm install
+   ```
+
+   ```powershell
+   npm run build
+   ```
+
+3. Allow port 3000 through the Windows firewall on the office network. This is a one-time step in an **administrator** PowerShell; ask IT if the machine is managed:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "Cilantro Launch Engine" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Domain,Private
+   ```
+
+4. Start it for the network. Keep the window open, and the machine awake and on the office network:
+
+   ```powershell
+   npm run start:office
+   ```
+
+5. Find the machine's address and share `http://<address>:3000` with the launch teams:
+
+   ```powershell
+   Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object InterfaceAlias, IPAddress
+   ```
+
+**Things to know:**
+
+- **Back up the data:** everyone's changes go into `data/db.json` on that machine. Copy it somewhere safe before **Reset demo data** or an update.
+- **Who can get in:** anyone on the network with the link can pick any role in **Viewing as**. Share the link only with the launch teams until real sign-in is built. Don't open the port to the internet.
+- **Claude key:** keep `ANTHROPIC_API_KEY` in `.env.local` on that machine only, never in the code.
