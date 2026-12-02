@@ -1,0 +1,565 @@
+/**
+ * MVP data store: one JSON file (data/db.json), seeded from seed/launches.json.
+ * Server-only. Supabase replaces this module later with the same function signatures.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import seedFile from "@/seed/launches.json";
+import type {
+  AuditEvent,
+  Category,
+  CategoryLimits,
+  Launch,
+  Limits,
+  QuarterLimits,
+  Spec,
+  Store,
+  User,
+} from "@/lib/types";
+import { computeTier } from "@/lib/rules/tier";
+import { failingReasons, overrideStillApplies, runFinanceCheck } from "@/lib/agents/finance";
+import {
+  canDecide,
+  canOverrule,
+  canPropose,
+  emptyGates,
+  evaluateGate,
+  GATE_NAME,
+  gateChecks,
+  pilotDesignAccess,
+  requiredSeats,
+  type GateContext,
+} from "@/lib/rules/gates";
+import type { GateId, GateProposal, PilotDesign } from "@/lib/types";
+
+interface Db {
+  launches: Launch[];
+  stores: Store[];
+  users: User[];
+  limits: Limits;
+  audit: AuditEvent[];
+}
+
+type SeedLaunch = Omit<Launch, "tier" | "tierReasons" | "version" | "createdAt" | "updatedAt">;
+interface SeedFile {
+  limits: Record<Category, CategoryLimits> & { quarter: QuarterLimits };
+  stores: Store[];
+  users: User[];
+  launches: SeedLaunch[];
+}
+
+const DB_PATH = path.join(process.cwd(), "data", "db.json");
+const g = globalThis as unknown as { __launchDb?: Db };
+
+const nowIso = () => new Date().toISOString();
+const newId = (prefix: string) =>
+  `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+function event(e: Omit<AuditEvent, "id" | "at">, at = nowIso()): AuditEvent {
+  return { id: newId("ev"), at, ...e };
+}
+
+function fromSeed(): Db {
+  const seed = seedFile as unknown as SeedFile;
+  const { quarter, ...categories } = seed.limits;
+  const limits: Limits = { categories: categories as Record<Category, CategoryLimits>, quarter };
+  const at = nowIso();
+  const audit: AuditEvent[] = [];
+  const launches = seed.launches.map((s) => {
+    const t = computeTier(s.spec, limits.categories[s.category]);
+    const launch: Launch = { ...s, tier: t.tier, tierReasons: t.reasons, version: 1, createdAt: at, updatedAt: at };
+    audit.push(event({ actor: "system", action: "Loaded from sample data", launchId: s.id, recordVersion: 1, details: "" }, at));
+    audit.push(
+      event(
+        { actor: "agent:tiering", action: `Set tier ${t.tier}`, launchId: s.id, recordVersion: 1, details: t.reasons.join("; ") },
+        at,
+      ),
+    );
+    return launch;
+  });
+  const d: Db = { launches, stores: seed.stores, users: seed.users, limits, audit };
+  for (const l of launches) refreshFinance(d, l);
+  return d;
+}
+
+function save(db: Db) {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+}
+
+function db(): Db {
+  let loaded = g.__launchDb;
+  if (!loaded) {
+    if (fs.existsSync(DB_PATH)) {
+      loaded = JSON.parse(fs.readFileSync(DB_PATH, "utf8")) as Db;
+    } else {
+      loaded = fromSeed();
+      save(loaded);
+    }
+    g.__launchDb = loaded;
+  }
+  // Upgrade data saved by earlier milestones: Finance checks (M2) and gates (M3).
+  let changed = false;
+  for (const l of loaded.launches) {
+    if (!l.financeCheck) {
+      refreshFinance(loaded, l);
+      changed = true;
+    }
+    if (!l.gates) {
+      initGates(loaded, l);
+      changed = true;
+    }
+  }
+  if (changed) save(loaded);
+  return loaded;
+}
+
+/** Launches already past Gate 2 in the sample data get their gate history and lock. */
+function initGates(d: Db, l: Launch) {
+  l.gates = emptyGates();
+  if (["pilot", "rollout", "sustain"].includes(l.stage)) {
+    l.lockedAt = l.lockedAt ?? l.createdAt;
+    for (const g of ["G1", "G2"] as const) {
+      l.gates[g].status = "passed";
+      l.gates[g].decidedAt = l.createdAt;
+    }
+    d.audit.push(
+      event({
+        actor: "system",
+        action: "Gates 1 and 2 already passed",
+        launchId: l.id,
+        recordVersion: l.version,
+        details: "Loaded from sample data. Spec and pilot targets are locked.",
+      }),
+    );
+  }
+}
+
+// ---------- reads ----------
+
+export const listLaunches = (): Launch[] => db().launches;
+export const getLaunch = (id: string): Launch | undefined => db().launches.find((l) => l.id === id);
+export const listUsers = (): User[] => db().users;
+export const getUser = (id: string): User | undefined => db().users.find((u) => u.id === id);
+export const getLimits = (): Limits => db().limits;
+export const getBand = (c: Category): CategoryLimits => db().limits.categories[c];
+export const listStores = (): Store[] => db().stores;
+
+/** Newest first. */
+export function listAudit(launchId?: string): AuditEvent[] {
+  const all = db().audit.filter((e) => !launchId || e.launchId === launchId);
+  return [...all].reverse();
+}
+
+export function actorName(actor: string): string {
+  if (actor === "system") return "System";
+  if (actor.startsWith("agent:")) return `${actor.slice(6)} agent`.replace(/^./, (c) => c.toUpperCase());
+  if (actor.startsWith("user:")) return getUser(actor.slice(5))?.name ?? actor;
+  return actor;
+}
+
+// ---------- writes (every write is logged) ----------
+
+function retier(d: Db, launch: Launch) {
+  const before = launch.tier;
+  const t = computeTier(launch.spec, d.limits.categories[launch.category]);
+  launch.tier = t.tier;
+  launch.tierReasons = t.reasons;
+  if (t.tier !== before) {
+    d.audit.push(
+      event({
+        actor: "agent:tiering",
+        action: `Tier changed ${before} → ${t.tier}`,
+        launchId: launch.id,
+        recordVersion: launch.version,
+        details: t.reasons.join("; "),
+      }),
+    );
+  }
+}
+
+/**
+ * Finance agent run. Logs when the result changes, and lapses an override when the
+ * numbers it was granted for have moved.
+ */
+function refreshFinance(d: Db, launch: Launch) {
+  const prev = launch.financeCheck;
+  const next = runFinanceCheck(launch.spec, d.limits.categories[launch.category]);
+  const keepOverride = overrideStillApplies(prev?.override, next);
+
+  if (prev?.override && !keepOverride) {
+    d.audit.push(
+      event({
+        actor: "agent:finance",
+        action: "Finance override no longer applies",
+        launchId: launch.id,
+        recordVersion: launch.version,
+        details: next.result === "pass" ? "The launch now passes on its own" : "Price or margin changed since the override",
+      }),
+    );
+  }
+  if (!prev || prev.result !== next.result || prev.marginPct !== next.marginPct || prev.priceEgp !== next.priceEgp) {
+    d.audit.push(
+      event({
+        actor: "agent:finance",
+        action: next.result === "pass" ? "Finance check passed" : "Finance check blocked",
+        launchId: launch.id,
+        recordVersion: launch.version,
+        details: next.result === "pass" ? `Margin ${next.marginPct}%, price ${next.priceEgp} EGP` : failingReasons(next),
+      }),
+    );
+  }
+  launch.financeCheck = {
+    ...next,
+    checkedAt: nowIso(),
+    recordVersion: launch.version,
+    override: keepOverride ? prev?.override : undefined,
+  };
+}
+
+/** Finance person overrides a Finance agent block. Permission is checked by the caller. */
+export function overrideFinance(launchId: string, user: User, reason: string): Launch {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const check = launch.financeCheck;
+  if (!check || check.result !== "block") throw new Error("There is no Finance block to override.");
+  if (check.override) throw new Error("This block is already overridden.");
+  check.override = {
+    userId: user.id,
+    reason,
+    at: nowIso(),
+    recordVersion: launch.version,
+    marginPct: check.marginPct,
+    priceEgp: check.priceEgp,
+  };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Overrode Finance block",
+      launchId,
+      recordVersion: launch.version,
+      details: failingReasons(check),
+      reason,
+    }),
+  );
+  save(d);
+  return launch;
+}
+
+/** Finance changes a category's limits; every launch is re-tiered and re-checked. */
+export function updateCategoryLimits(user: User, category: Category, next: CategoryLimits) {
+  const d = db();
+  const prev = d.limits.categories[category];
+  d.limits.categories[category] = next;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Changed Finance limits",
+      details: `${category}: minimum margin ${prev.minMarginPct}% → ${next.minMarginPct}%, price band ${prev.priceBandMinEgp}–${prev.priceBandMaxEgp} → ${next.priceBandMinEgp}–${next.priceBandMaxEgp} EGP`,
+    }),
+  );
+  for (const l of d.launches.filter((x) => x.category === category)) {
+    retier(d, l);
+    refreshFinance(d, l);
+  }
+  save(d);
+}
+
+/**
+ * Apply a change to a launch's spec, bump the version, re-run tiering and log it.
+ * `change` returns a short description of what changed for the audit log.
+ */
+export function mutateLaunch(launchId: string, user: User, action: string, change: (l: Launch) => string): Launch {
+  return applyChange(launchId, user, action, change, {});
+}
+
+function applyChange(
+  launchId: string,
+  user: User,
+  action: string,
+  change: (l: Launch) => string,
+  opts: { allowLocked?: boolean; reason?: string },
+): Launch {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  // Integrity rule 2: the record is frozen after Spec lock (enforced here, not only in the UI).
+  if (launch.lockedAt && !opts.allowLocked) throw new Error("This record is locked at Spec lock.");
+  const details = change(launch);
+  launch.version += 1;
+  launch.updatedAt = nowIso();
+  d.audit.push(event({ actor: `user:${user.id}`, action, launchId, recordVersion: launch.version, details, reason: opts.reason }));
+  retier(d, launch);
+  refreshFinance(d, launch);
+
+  // Any change to the record restarts an open Gate 1 review: approvals were given for the old version.
+  const g1 = launch.gates?.G1;
+  if (g1 && (g1.status === "in_review" || g1.status === "vetoed" || g1.status === "waiting_exception")) {
+    g1.status = "not_started";
+    d.audit.push(
+      event({
+        actor: "system",
+        action: "Gate 1 review restarted",
+        launchId,
+        recordVersion: launch.version,
+        details: "The record changed, so earlier decisions no longer apply. The Launch Owner resubmits.",
+      }),
+    );
+  }
+  save(d);
+  return launch;
+}
+
+// ---------- pilot design (frozen at Gate 1) ----------
+
+export function updatePilotDesign(
+  launchId: string,
+  user: User,
+  action: string,
+  change: (pd: PilotDesign) => string,
+  reason?: string,
+): Launch {
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const access = pilotDesignAccess(user, launch);
+  if (access === "none") {
+    throw new Error(
+      launch.lockedAt
+        ? "Pilot targets are locked at Spec lock. Only the CEO can change them, with a reason."
+        : "Only a Launch Owner or the Experiment Lead edits the pilot design.",
+    );
+  }
+  if (access === "edit_with_reason" && (!reason || reason.trim().length < 10)) {
+    throw new Error("Changing locked pilot targets needs a reason of at least 10 characters.");
+  }
+  return applyChange(
+    launchId,
+    user,
+    access === "edit_with_reason" ? `${action} after Spec lock (CEO override)` : action,
+    (l) => {
+      l.pilotDesign ??= { testStoreIds: [], controlStoreIds: [], startDate: "", durationDays: 14, thresholds: [], stopRule: "" };
+      return change(l.pilotDesign);
+    },
+    { allowLocked: access === "edit_with_reason", reason: access === "edit_with_reason" ? reason : undefined },
+  );
+}
+
+// ---------- gates ----------
+
+function gateCtx(d: Db, launch: Launch): GateContext {
+  return {
+    others: d.launches.filter((l) => l.id !== launch.id),
+    stores: d.stores,
+    maxLivePilotsPerArea: d.limits.quarter.maxLivePilotsPerArea,
+  };
+}
+
+export function getGateContext(launchId: string): GateContext {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  return gateCtx(d, launch);
+}
+
+function findLaunch(d: Db, launchId: string): Launch & { gates: NonNullable<Launch["gates"]> } {
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  launch.gates ??= emptyGates();
+  return launch as Launch & { gates: NonNullable<Launch["gates"]> };
+}
+
+const gateLabel = (g: GateId) => `Gate ${g.slice(1)} · ${GATE_NAME[g]}`;
+
+export function proposeGate(launchId: string, user: User, gate: GateId, proposal?: GateProposal, reason?: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canPropose(user, launch, gate, gateCtx(d, launch));
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (gate === "G3") {
+    if (!proposal) throw new Error("Choose scale, iterate or stop.");
+    if (!reason || reason.trim().length < 10) throw new Error("Give a reason of at least 10 characters.");
+  }
+  const st = launch.gates[gate];
+  st.round += 1;
+  st.status = "in_review";
+  st.proposedBy = user.id;
+  st.proposedAt = nowIso();
+  st.proposal = proposal;
+  st.proposalReason = reason?.trim();
+  st.decidedAt = undefined;
+  const seats = requiredSeats(gate, launch.tier);
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Submitted ${gateLabel(gate)}${proposal ? `: proposes ${proposal.toUpperCase()}` : ""}`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Round ${st.round}. Needs: ${seats.join(", ")}`,
+      reason: st.proposalReason,
+    }),
+  );
+  settleGate(d, launch, gate);
+  save(d);
+}
+
+export function decideGate(launchId: string, user: User, gate: GateId, decision: "approve" | "veto", reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canDecide(user, launch, gate);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const why = reason.trim();
+  if (decision === "veto" && why.length < 10) throw new Error("A veto needs a reason of at least 10 characters.");
+  const st = launch.gates[gate];
+  st.approvals.push({
+    id: newId("ap"),
+    round: st.round,
+    userId: user.id,
+    role: user.role,
+    decision,
+    reason: why,
+    recordVersion: launch.version,
+    at: nowIso(),
+  });
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `${decision === "approve" ? "Approved" : "Vetoed"} ${gateLabel(gate)}`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Round ${st.round}`,
+      reason: why || undefined,
+    }),
+  );
+  settleGate(d, launch, gate);
+  save(d);
+}
+
+export function overruleVeto(launchId: string, user: User, gate: GateId, approvalId: string, reason: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const st = launch.gates[gate];
+  const approval = st.approvals.find((a) => a.id === approvalId && a.round === st.round);
+  if (!approval) throw new Error("Veto not found.");
+  const allowed = canOverrule(user, approval);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (reason.trim().length < 10) throw new Error("Give a reason of at least 10 characters.");
+  approval.overruledBy = { userId: user.id, reason: reason.trim(), at: nowIso() };
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Overruled ${approval.role.replace("_", " ")} veto at ${gateLabel(gate)}`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Original veto: ${approval.reason}`,
+      reason: reason.trim(),
+    }),
+  );
+  settleGate(d, launch, gate);
+  save(d);
+}
+
+/** Re-evaluate a gate after any decision and apply its effects when it passes. */
+function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]> }, gate: GateId) {
+  const st = launch.gates[gate];
+  const seats = requiredSeats(gate, launch.tier);
+  const checksOk = gateChecks(gate, launch, gateCtx(d, launch)).every((c) => c.ok);
+  const next = evaluateGate(st, seats, checksOk);
+  if (next === st.status) return;
+  st.status = next;
+  const base = { launchId: launch.id, recordVersion: launch.version };
+
+  if (next === "vetoed") {
+    d.audit.push(event({ actor: "system", action: `${gateLabel(gate)} stopped by veto`, details: "The veto can't be overruled. Fix and resubmit.", ...base }));
+    return;
+  }
+  if (next === "waiting_exception") {
+    d.audit.push(event({ actor: "system", action: `${gateLabel(gate)} escalated to the CEO`, details: "A council veto needs a CEO decision within 48 hours.", ...base }));
+    return;
+  }
+  if (next !== "passed") return;
+
+  st.decidedAt = nowIso();
+  d.audit.push(event({ actor: "system", action: `${gateLabel(gate)} passed`, details: `All seats cleared: ${seats.join(", ")}`, ...base }));
+
+  if (gate === "G1") {
+    launch.lockedAt = nowIso();
+    launch.stage = "prepare";
+    d.audit.push(event({ actor: "system", action: "Spec locked", details: "Recipe, price, pilot targets, control stores and stop rule are now frozen.", ...base }));
+  } else if (gate === "G2") {
+    launch.stage = "pilot";
+    if (launch.pilotDesign) launch.pilotDesign.startDate = nowIso().slice(0, 10);
+    d.audit.push(event({ actor: "system", action: "Pilot is live", details: "Test stores start today.", ...base }));
+  } else if (gate === "G3") {
+    if (st.proposal === "scale") {
+      launch.stage = "rollout";
+    } else if (st.proposal === "stop") {
+      launch.stage = "stopped";
+    } else {
+      // Iterate: back to Design with a fresh set of gates; history stays in the audit log.
+      launch.stage = "design";
+      launch.lockedAt = undefined;
+      launch.gates = emptyGates();
+    }
+    d.audit.push(
+      event({ actor: "system", action: `Decision: ${String(st.proposal).toUpperCase()}`, details: `Launch moves to ${launch.stage}.`, ...base }),
+    );
+  }
+}
+
+export interface NewLaunchInput {
+  name: string;
+  category: Category;
+  description: string;
+  proposedPriceEgp: number;
+}
+
+export function createLaunch(user: User, input: NewLaunchInput): Launch {
+  const d = db();
+  const maxNum = d.launches.reduce((m, l) => Math.max(m, Number(l.id.replace(/\D/g, "")) || 0), 0);
+  const id = `L-${String(maxNum + 1).padStart(3, "0")}`;
+  const spec: Spec = {
+    description: input.description,
+    ingredients: [],
+    equipment: [],
+    newCategory: false,
+    newPartner: false,
+    capexEgp: 0,
+    proposedPriceEgp: input.proposedPriceEgp,
+    standards: [],
+    shelfLifeHours: 0,
+    forecastUnitsPerStorePerDay: 0,
+  };
+  const t = computeTier(spec, d.limits.categories[input.category]);
+  const at = nowIso();
+  const launch: Launch = {
+    id,
+    name: input.name,
+    category: input.category,
+    ownerId: user.id,
+    stage: "design",
+    gates: emptyGates(),
+    spec,
+    tier: t.tier,
+    tierReasons: t.reasons,
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+  };
+  d.launches.push(launch);
+  d.audit.push(event({ actor: `user:${user.id}`, action: "Created launch", launchId: id, recordVersion: 1, details: input.name }, at));
+  d.audit.push(
+    event({ actor: "agent:tiering", action: `Set tier ${t.tier}`, launchId: id, recordVersion: 1, details: t.reasons.join("; ") }, at),
+  );
+  refreshFinance(d, launch);
+  save(d);
+  return launch;
+}
+
+/** Demo helper: wipe local data and reload the sample launches. */
+export function resetToSample(user: User) {
+  const fresh = fromSeed();
+  fresh.audit.push(event({ actor: `user:${user.id}`, action: "Reset demo data", details: "Reloaded the sample launches" }));
+  g.__launchDb = fresh;
+  save(fresh);
+}
