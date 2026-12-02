@@ -19,6 +19,7 @@ import { caseAgainst, draftMemo, templateMemo } from "@/lib/agents/readout";
 function launch(over: Partial<Launch> = {}): Launch {
   return {
     id: "L-T",
+    ideaId: "I-T",
     name: "Test Mocha",
     category: "hot_beverage",
     ownerId: "u-owner",

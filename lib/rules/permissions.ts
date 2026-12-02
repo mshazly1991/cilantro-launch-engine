@@ -21,10 +21,6 @@ export function canMarkUrgent(user: User, launch: Launch): { ok: boolean; why?: 
   return { ok: true };
 }
 
-export function canCreateLaunch(user: User): boolean {
-  return user.role === "launch_owner";
-}
-
 /** Integrity rule 8: an agent block is overridden only by a person in that function. */
 export function canOverrideFinance(user: User): boolean {
   return user.role === "finance";

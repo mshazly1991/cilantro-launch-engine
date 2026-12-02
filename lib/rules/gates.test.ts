@@ -29,6 +29,7 @@ const pilot = {
 function launch(over: Partial<Launch> = {}): Launch {
   return {
     id: "L-X",
+    ideaId: "I-X",
     name: "Test",
     category: "bakery",
     ownerId: "u-owner",

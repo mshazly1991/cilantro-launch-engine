@@ -29,6 +29,8 @@ import { CloseOutCard } from "@/components/CloseOutCard";
 import { NoticeCard } from "@/components/NoticeCard";
 import { TastingCard } from "@/components/TastingCard";
 import { AgentConfirmCard } from "@/components/AgentConfirmCard";
+import { DesignAgentsCard } from "@/components/DesignAgentsCard";
+import { StudioCard } from "@/components/StudioCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -76,7 +78,10 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
           <CategoryChip category={launch.category} />
           <StageChip stage={launch.stage} />
           <span className="text-muted">
-            {launch.id} · Version {launch.version} · Owner {getUser(launch.ownerId)?.name ?? "—"}
+            {launch.id} · Version {launch.version} · Owner {getUser(launch.ownerId)?.name ?? "—"} · From idea{" "}
+            <Link href={`/ideas#${launch.ideaId}`} className="font-semibold underline">
+              {launch.ideaId}
+            </Link>
           </span>
         </div>
         {!editable && (
@@ -104,6 +109,10 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       <NoticeCard launch={launch} user={user} />
 
       <TeamPacksCard launch={launch} user={user} />
+
+      <StudioCard launch={launch} user={user} />
+
+      <DesignAgentsCard launch={launch} user={user} />
 
       <TastingCard launch={launch} user={user} />
 

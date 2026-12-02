@@ -10,7 +10,7 @@
 | 4 | **Pilot** | Pilot Readout agent: daily results vs control; alerts | Experiment Lead watches; early stop only under locked rules |
 | 5 | **Roll out and sustain** | Release stock, materials, training, coding area by area (areas 1→5) | Ops confirms each area; Quality checks against standards |
 
-### Stage 1 in detail: Idea Inbox → Scout → monthly council (milestone 7, not built yet)
+### Stage 1 in detail: Idea Inbox → Scout → monthly council (built in milestone 7)
 
 - **Idea Inbox:** anyone can submit an idea:
   - a one-line idea;
@@ -35,7 +35,12 @@
   - Enforced in the data layer, not by hiding a button: creating a launch without a picked idea is refused, and `Launch.ideaId` is required.
   - Every tier goes to the monthly council; the CEO joins the pick when Scout's provisional tier is 3. Once the record exists, the Tiering agent sets the real tier as usual, and later gates follow it.
   - Sample launches: each gets a linked seed idea marked as picked (see `docs/data-model.md`, migration note).
-  - Until milestone 7 is built, today's "New launch" and the G0 bet decision below stay as they are.
+- **As built (`lib/rules/ideas.ts`):**
+  - Anyone except the Admin submits. The submitter never picks their own idea (maker ≠ checker).
+  - A council seat (Ops Excellence, Marcom, Quality) or the CEO records the pick; when Scout's provisional tier is 3, only the CEO records it. The owner must be a Launch Owner, and the reason at least 10 characters. A pick needs a Scout card, a category and a working price (the council sets them at the pick if the idea has none). No pick when the quarter's launch budget is used up.
+  - The pick records the budget left and free menu slots, creates the launch in Design with Gate 0 passed, and is logged on the idea and the launch.
+  - "Close this month's council" carries unpicked ideas over (logged). Carried-over ideas can still be picked.
+  - Portfolio prompts are raised once each: no Tier 3 bet picked this quarter, a free menu slot, and a product whose last Day 30/90 review decided FIX or KILL.
 
 ## Gates
 
@@ -54,13 +59,13 @@ The council is Ops Excellence, Marcom and Quality. Finance is not a seat: its sa
 
 | Gate | Tier 1 | Tier 2 | Tier 3 |
 |---|---|---|---|
-| G0 Bet decision (commit to develop) | Launch Owner commits alone | Council | Council + CEO |
+| G0 Bet decision (commit to develop) | Council pick | Council pick | Council pick, recorded by the CEO |
 | G1 Spec lock | Quality | Council | Council + CEO |
 | G2 Go-live | Ops Excellence | Ops Excellence | Ops Excellence, CEO |
 | G3 Scale / Iterate / Stop | Ops Excellence | Council | Council + CEO |
 | G4 Keep / Fix / Kill | Council | Council | Council + CEO |
 
-- **G0 checks (as built today):** the idea is written and the target customer is named. A new launch starts in Find and bet. **From milestone 7**, G0 is the monthly council's pick from the Idea Inbox for every tier (plus the CEO for a provisional Tier 3), and the launch starts in Design.
+- **G0:** the monthly council's pick from the Idea Inbox, for every tier (the CEO records it for a provisional Tier 3). The launch starts in Design with G0 passed. The tier used here is Scout's provisional tier, because the record doesn't exist yet; the Tiering agent sets the real tier from the record, and Gates 1 to 4 follow it.
 - **G1** also needs the Ops capacity agent to pass (prep time ≤ the quarter limit, 90 s; no new equipment) or Ops Excellence to override it, a **Good** taste test (Tasting Team) and a customer test score (CRM), both recorded by the Launch Owner. Iterate asks for both again.
 - **G2** also needs IT to publish the product (POS, app, Talabat) after the IT pack is approved, and **5 working days' store notice** after Gate 1 (Sunday to Thursday; IT's rule), unless the Launch Owner marks the launch Urgent with a reason. Going live notifies the test stores.
 - **Objection → meeting:** in a written council round, any seat can object with a reason. The round becomes a 30-minute council meeting and the other seats and the owner are notified. Seats still record their decisions in the app.

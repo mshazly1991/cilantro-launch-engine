@@ -11,6 +11,7 @@ const stores: Store[] = [
 
 const launch = {
   id: "L-X",
+  ideaId: "I-X",
   name: "Test Pretzel",
   category: "bakery",
   ownerId: "u-owner",

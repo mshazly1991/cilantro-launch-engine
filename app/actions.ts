@@ -8,7 +8,17 @@ import {
   advancePilotClock,
   completeCloseOut,
   confirmEarlyStop,
-  createLaunch,
+  submitIdea,
+  pickIdea,
+  closeCouncilMonth,
+  polishScoutCard,
+  askFormulator,
+  applyFormulation,
+  askForecaster,
+  applyForecast,
+  generateStudioBrief,
+  decideStudioBrief,
+  askAssistant,
   editPack,
   overrideCapacity,
   publishProduct,
@@ -45,9 +55,10 @@ import type { GateId, GateProposal, PackTeam, Role, ThresholdMetric } from "@/li
 import { ROLE_LABEL } from "@/lib/labels";
 import { PACK_TEAMS } from "@/lib/rules/packs";
 import { getCurrentUser, VIEW_AS_COOKIE } from "@/lib/session";
-import { canCreateLaunch, canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/permissions";
+import { canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/permissions";
 import { egp } from "@/lib/format";
-import type { Category } from "@/lib/types";
+import type { Category, IdeaSource } from "@/lib/types";
+import { IDEA_SOURCES } from "@/lib/rules/ideas";
 
 const CATEGORIES: Category[] = ["hot_beverage", "cold_beverage", "food", "bakery", "dessert"];
 
@@ -83,20 +94,102 @@ export async function setViewAs(userId: string) {
   revalidatePath("/", "layout");
 }
 
-export async function createLaunchAction(formData: FormData) {
+// ---------- Idea Inbox (milestone 7): the only way a launch is created is a council pick ----------
+
+function optionalCategory(v: FormDataEntryValue | null): Category | undefined {
+  const c = String(v ?? "");
+  return CATEGORIES.includes(c as Category) ? (c as Category) : undefined;
+}
+
+function optionalPrice(v: FormDataEntryValue | null): number | undefined {
+  const s = String(v ?? "").trim();
+  return s ? num(s, "Price", { min: 1 }) : undefined;
+}
+
+export async function submitIdeaAction(formData: FormData) {
   const user = await getCurrentUser();
-  if (!canCreateLaunch(user)) throw new Error("Only a Launch Owner can create a launch.");
-  const category = String(formData.get("category")) as Category;
-  if (!CATEGORIES.includes(category)) throw new Error("Pick a category.");
-  const launch = createLaunch(user, {
-    name: text(formData.get("name"), "Name"),
-    category,
-    description: String(formData.get("description") ?? "").trim().slice(0, 500),
-    proposedPriceEgp: num(formData.get("price"), "Price", { min: 1 }),
-    targetCustomer: String(formData.get("targetCustomer") ?? "").trim().slice(0, 200),
+  const source = String(formData.get("source")) as IdeaSource;
+  if (!IDEA_SOURCES.includes(source)) throw new Error("Choose where the idea came from.");
+  const idea = submitIdea(user, {
+    title: text(formData.get("title"), "The idea"),
+    category: optionalCategory(formData.get("category")),
+    source,
+    evidence: String(formData.get("evidence") ?? "").trim().slice(0, 600),
+    priceEgp: optionalPrice(formData.get("price")),
+    needs: {
+      newEquipment: formData.get("newEquipment") === "on",
+      newIngredient: formData.get("newIngredient") === "on",
+      newCategory: formData.get("newCategory") === "on",
+    },
   });
+  await polishScoutCard(idea.id);
+  revalidatePath("/ideas");
+  redirect(`/ideas#${idea.id}`);
+}
+
+export async function pickIdeaAction(ideaId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const launch = pickIdea(user, ideaId, {
+    ownerId: String(formData.get("ownerId") ?? ""),
+    reason: String(formData.get("reason") ?? "").trim().slice(0, 500),
+    name: String(formData.get("name") ?? "").trim().slice(0, 200) || undefined,
+    category: optionalCategory(formData.get("category")),
+    priceEgp: optionalPrice(formData.get("price")),
+  });
+  revalidatePath("/ideas");
   revalidatePath("/");
   redirect(`/launches/${launch.id}`);
+}
+
+// ---------- Design agents (milestone 7) ----------
+
+export async function askFormulatorAction(launchId: string) {
+  askFormulator(launchId, await getCurrentUser());
+  done(launchId);
+}
+
+export async function applyFormulationAction(launchId: string, formData: FormData) {
+  const raw = String(formData.get("priceOption") ?? "keep");
+  applyFormulation(launchId, await getCurrentUser(), raw === "keep" ? "keep" : Number(raw));
+  done(launchId);
+}
+
+export async function askForecasterAction(launchId: string) {
+  askForecaster(launchId, await getCurrentUser());
+  done(launchId);
+}
+
+export async function applyForecastAction(launchId: string) {
+  applyForecast(launchId, await getCurrentUser());
+  done(launchId);
+}
+
+export async function generateStudioAction(launchId: string) {
+  await generateStudioBrief(launchId, await getCurrentUser());
+  done(launchId);
+}
+
+export async function decideStudioAction(launchId: string, formData: FormData) {
+  const decision = formData.get("decision") === "approve" ? "approve" : "changes";
+  decideStudioBrief(launchId, await getCurrentUser(), decision, String(formData.get("note") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+/** "Ask the Launch Engine": read and explain only. Runs on the server, so the API key never reaches the browser. */
+export async function askAssistantAction(question: string, pathname: string) {
+  const user = await getCurrentUser();
+  const pageLaunchId = pathname.match(/^\/launches\/(L-\d{3})/)?.[1];
+  try {
+    return await askAssistant(user, String(question ?? ""), pageLaunchId);
+  } catch (e) {
+    return { intent: "other" as const, text: e instanceof Error ? e.message : "Something went wrong.", sources: [], kind: "rules" as const };
+  }
+}
+
+export async function closeCouncilAction() {
+  const user = await getCurrentUser();
+  closeCouncilMonth(user);
+  revalidatePath("/ideas");
 }
 
 export async function updateBasics(launchId: string, formData: FormData) {

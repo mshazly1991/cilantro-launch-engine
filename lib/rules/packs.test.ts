@@ -21,6 +21,7 @@ const pack = (team: PackTeam, over: Partial<TeamPack> = {}): TeamPack => ({
 function launch(over: Partial<Launch> = {}): Launch {
   return {
     id: "L-X",
+    ideaId: "I-X",
     name: "X",
     category: "bakery",
     ownerId: owner.id,

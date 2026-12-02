@@ -245,8 +245,131 @@ export interface ReadoutMemo {
   generatedAt: string;
 }
 
+/** Where an idea came from. Customer feedback includes Talabat reviews. */
+export type IdeaSource =
+  | "sales_data"
+  | "customer_feedback"
+  | "store_staff"
+  | "seasonal_calendar"
+  | "supplier"
+  | "competitor"
+  | "portfolio_gap";
+
+/** A number on a Scout card, with where it came from (integrity rule 7). */
+export interface SourcedText {
+  text: string;
+  source: string;
+}
+
+/** Scout agent's card for an idea (Level 1, draft only). It ranks; the council picks. */
+export interface ScoutCard {
+  whyNow: string;
+  evidence: SourcedText[];
+  provisionalTier: Tier;
+  provisionalTierReasons: string[];
+  salesRange: { low: number; high: number; unit: string; source: string };
+  marginRangePct: { low: number; high: number; source: string };
+  caseAgainst: string[];
+  cannibalisationRisk: { level: "low" | "medium" | "high"; text: string; source: string };
+  score: number;
+  rank: number;
+  rankReasons: string[];
+  preparedBy: "agent:scout";
+  source: "ai" | "template";
+  model?: string;
+  fallbackReason?: string;
+  generatedAt: string;
+}
+
+/** Formulator agent's draft (Design, Level 1). The Launch Owner applies it and picks the price; the agent never sets it. */
+export interface FormulatorDraft {
+  ingredients: Ingredient[];
+  equipment: Equipment[];
+  prepSeconds: number;
+  costEgp: number;
+  priceOptions: { label: string; priceEgp: number; marginPct: number; inBand: boolean }[];
+  notes: string[];
+  source: string;
+  preparedBy: "agent:formulator";
+  recordVersion: number;
+  generatedAt: string;
+  appliedAt?: string;
+  appliedBy?: string;
+}
+
+/** Forecaster agent's estimate (Design, Level 1), with its method shown. The Launch Owner applies it before Spec lock. */
+export interface ForecastDraft {
+  unitsPerStorePerDay: number;
+  low: number;
+  high: number;
+  comparables: { launchId: string; name: string; units: number; basis: string }[];
+  adjustments: { label: string; pct: number }[];
+  method: string;
+  source: string;
+  preparedBy: "agent:forecaster";
+  recordVersion: number;
+  generatedAt: string;
+  appliedAt?: string;
+  appliedBy?: string;
+}
+
+/** Studio agent's image and video brief (Prepare, Level 1). Marcom approves; the agent never publishes. */
+export interface StudioBrief {
+  content: string;
+  source: "ai" | "template";
+  model?: string;
+  preparedBy: "agent:studio";
+  /** The approved Marcom pack draft it was written from. A newer Marcom pack makes it out of date. */
+  marcomDraftNumber: number;
+  recordVersion: number;
+  draftNumber: number;
+  generatedAt: string;
+  status: "draft" | "approved" | "changes_requested";
+  decidedBy?: string;
+  decidedAt?: string;
+  note?: string;
+}
+
+/** The monthly Launch Council's pick. It is the launch's bet decision (Gate 0). */
+export interface IdeaPick {
+  ownerId: string;
+  reason: string;
+  decidedBy: string;
+  role: Role;
+  at: string;
+  budgetLeftEgp: number;
+  freeMenuSlots: number;
+}
+
+export interface Idea {
+  id: string;
+  title: string;
+  /** Missing for some portfolio prompts; the council sets it when it picks. */
+  category?: Category;
+  kind: "submitted" | "portfolio_prompt";
+  source: IdeaSource;
+  evidence: string;
+  /** The submitter's rough menu price (EGP, with VAT). The council sets one at the pick if missing. */
+  priceEgp?: number;
+  /** What the submitter thinks it needs. Scout uses these for the provisional tier. */
+  needs?: { newEquipment?: boolean; newIngredient?: boolean; newCategory?: boolean };
+  /** userId, or "system" for a portfolio prompt. */
+  submittedBy: string;
+  submittedAt: string;
+  scoutCard?: ScoutCard;
+  status: "open" | "picked" | "carried_over";
+  /** "YYYY-MM": the last council that reviewed it. */
+  councilMonth?: string;
+  pick?: IdeaPick;
+  launchId?: string;
+  /** Portfolio prompts only: stops the same prompt being raised twice. */
+  promptKey?: string;
+}
+
 export interface Launch {
   id: string;
+  /** The picked idea this launch came from. Every launch has one (all launches come through the inbox). */
+  ideaId: string;
   name: string;
   category: Category;
   ownerId: string;
@@ -283,6 +406,11 @@ export interface Launch {
   pilotReminders?: { daysLeft: number; at: string }[];
   /** An agent below its starting autonomy: a person in the owning team confirms its result before it counts. */
   agentConfirmations?: { agent: string; basis: string; userId: string; at: string }[];
+  /** Milestone 7 Design agents: drafts the Launch Owner can apply. */
+  formulatorDraft?: FormulatorDraft;
+  forecastDraft?: ForecastDraft;
+  /** Studio agent's image and video brief, after the Marcom pack is approved. */
+  studioBrief?: StudioBrief;
   /** Launch budget spent, recorded each time Gate 1 passes (capex once; pilot stock per pilot). */
   budgetSpend?: { at: string; capexEgp: number; pilotStockEgp: number }[];
   version: number;
@@ -340,6 +468,7 @@ export interface AuditEvent {
   role?: Role | "agent" | "system";
   action: string;
   launchId?: string;
+  ideaId?: string;
   recordVersion?: number;
   details: string;
   reason?: string;

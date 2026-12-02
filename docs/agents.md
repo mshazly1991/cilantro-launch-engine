@@ -67,21 +67,25 @@ Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the 
   - the case against, including cannibalisation risk.
 - **Ranks** the cards, with the reasons behind each rank.
 - **Never:** picks the bets. The monthly Launch Council does.
+- **As built (`lib/agents/scout.ts`):** numbers are rule-based on sample data: category trend, typical units for a new item in the category, margins of similar items (else the Finance minimum), and cannibalisation from live items and similar names in the same category. The provisional tier runs the real tier rules on what the submitter said it needs. The score adds demand signal and free slots and subtracts overlap and risk; each rank shows its reasons. Cards refresh with the timers; new cards and a changed ranking are logged as `agent:scout`. With an API key, Claude rewrites only the "why now" wording (numbers unchanged, logged).
 
 ### Formulator agent (Design stage) – Level 1 · milestone 7
 - **Input:** the idea, existing ingredients and equipment, category limits.
 - **Output:** draft spec, BOM, cost per unit and 3 price options with the margin of each. The Launch Owner edits and saves; the tiering and Finance agents then check the record as usual.
 - **Never:** sets the final price.
+- **As built (`lib/agents/formulator.ts`, rule-based):** starts from the category's base recipe, reuses ingredients we already buy when the product name matches one, and marks other flavours as new ("to source", estimated cost). Price options target the Finance minimum margin +3, +8 and +13 points, rounded up to 5 EGP and kept inside the price band (stepping up from the band floor so the three stay distinct). Only the Launch Owner, in Design before Spec lock, asks for it and applies it; applying it chooses one option or keeps today's price, and is logged as the owner's change.
 
 ### Forecaster agent (Design stage) – Level 1 · milestone 7
 - **Input:** sales of comparable products (sample data, later Zaki).
 - **Output:** units per store per day, with the method shown: which comparables, which adjustments, and a range.
 - **Never:** changes a forecast after Spec lock.
+- **As built (`lib/agents/forecaster.ts`):** the median of same-category products (actual units if on the menu or in a running pilot, else their own forecast), adjusted for price against the comparables (elasticity −0.5, capped at ±15%) and half the category trend; range ±25%. The Launch Owner applies it (logged); the locked record refuses it after Spec lock.
 
 ### Studio agent (Prepare stage) – Level 1 · milestone 7
 - **Input:** the locked record and the approved Marcom pack.
 - **Output:** image and video briefs (shot list, framing, copy overlay). Making the images needs an image tool later.
 - **Never:** publishes anything customer-facing; Marcom approves.
+- **As built (`lib/agents/studio.ts`, `lib/rules/studio.ts`):** Marcom or the Launch Owner asks for it in Prepare or Pilot, once the Marcom pack is approved for the current record. Hero image, shot list, framing and formats, copy overlay (from the pack's key message), a 15-second video and checks. Claude writes it when connected, else a labelled template. Only Marcom approves or sends it back; a newer Marcom pack makes it out of date.
 
 ### Launch Engine assistant ("Ask the Launch Engine", every page) – Level 1, read and explain · milestone 7
 - **Input:** the Launch Records, gates and the audit log, limited to what the current "Viewing as" role can see.
@@ -89,6 +93,7 @@ Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the 
 - **Logged:** every question and answer goes in the audit log as `agent:assistant`.
 - **Runs:** on the server only, so the API key never reaches the browser. Without `ANTHROPIC_API_KEY` the panel shows "AI not connected" instead of guessing.
 - **Never:** approves, vetoes, overrides, edits a record or moves a gate, and never answers beyond the viewer's role.
+- **As built (`lib/agents/assistant.ts`):** a floating panel on every page. "Why is this launch blocked?" (a launch number, name, or the page you're on) and "What's waiting for me today?" are always answered from the records by rules, labelled "From the records · not AI", with sources: gate checks, pending seats, agent blocks, packs and briefs to approve, the owner's next gate, and ideas the viewer can pick. Any other question goes to Claude with a role-scoped summary when a key is set, else "AI not connected".
 
 ### Setup agent (Prepare and Rollout) – Level 2, act after approval · milestone 8
 - **Input:** the approved IT/ERP pack and the rollout plan.
