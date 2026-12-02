@@ -119,12 +119,10 @@ export function GatesPanel({ launch, user, ctx }: { launch: Launch; user: User; 
                 </li>
               ))}
             </ul>
-            {focus === "G2" && (
-              <p className="mt-2 text-xs text-muted">Team-pack approvals join this check list in milestone 4.</p>
-            )}
-            {focus === "G3" && (
-              <p className="mt-2 text-xs text-muted">
-                The pilot readout and decision memo arrive in milestone 5. For now the Launch Owner proposes with a written reason.
+            {focus === "G3" && launch.memo && (
+              <p className="mt-3 text-sm">
+                The Pilot Readout agent recommends <b>{launch.memo.recommendation.toUpperCase()}</b>. The Launch Owner may propose
+                something else, with a reason. The council decides.
               </p>
             )}
           </div>

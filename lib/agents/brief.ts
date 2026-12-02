@@ -4,7 +4,7 @@
  * call fails) it returns a clearly labelled template draft, so the demo always works.
  * It never approves anything, never sets the final price and never changes the record.
  */
-import Anthropic from "@anthropic-ai/sdk";
+import { aiConnected, askClaude, describeError } from "@/lib/agents/claude";
 import type { Launch, PackTeam, Store } from "@/lib/types";
 import { bomCostEgp } from "@/lib/rules/cost";
 import { CATEGORY_LABEL, METRIC_LABEL } from "@/lib/labels";
@@ -213,18 +213,7 @@ export function templatePack(team: PackTeam, facts: BriefFacts): string {
 
 // ---------- Claude ----------
 
-export const DEFAULT_MODEL = "claude-opus-5-5";
-
-/** Models that accept the server-side refusal fallback. */
-const FALLBACK_MODELS = ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"];
-
-export function aiConnected(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
-}
-
-export function briefModel(): string {
-  return process.env.ANTHROPIC_MODEL || DEFAULT_MODEL;
-}
+export { aiConnected, agentModel as briefModel } from "@/lib/agents/claude";
 
 const SYSTEM = `You are the Brief agent for Cilantro, a café chain in Egypt. You turn a locked Launch Record into a short working pack for one team, so the team can approve it in one step before the pilot goes live.
 
@@ -265,8 +254,6 @@ function recordForPrompt(f: BriefFacts) {
 }
 
 async function claudePack(team: PackTeam, facts: BriefFacts, starter: string, note?: string): Promise<{ text: string; model: string }> {
-  const client = new Anthropic({ timeout: 90_000, maxRetries: 1 });
-  const model = briefModel();
   const prompt = [
     `Team: ${PACK_TEAM_LABEL[team]} (${PACK_TITLE[team]})`,
     TEAM_BRIEF[team],
@@ -280,26 +267,7 @@ async function claudePack(team: PackTeam, facts: BriefFacts, starter: string, no
     `</starting_draft>`,
     ...(note ? [``, `The team asked for these changes to the last draft. Apply them if the record supports them:`, `<change_request>`, note, `</change_request>`] : []),
   ].join("\n");
-
-  const useFallback = FALLBACK_MODELS.includes(model);
-  const response = await client.beta.messages.create({
-    model,
-    max_tokens: 8000,
-    output_config: { effort: "medium" },
-    system: SYSTEM,
-    messages: [{ role: "user", content: prompt }],
-    ...(useFallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-  });
-
-  if (response.stop_reason === "refusal") throw new Error("Claude declined to draft this pack");
-  if (response.stop_reason === "max_tokens") throw new Error("Claude's draft was cut off");
-  const text = response.content
-    .filter((b) => b.type === "text")
-    .map((b) => (b as { text: string }).text)
-    .join("\n")
-    .trim();
-  if (!text) throw new Error("Claude returned an empty draft");
-  return { text, model: response.model };
+  return askClaude(SYSTEM, prompt);
 }
 
 /** Draft one team's pack. Always returns something usable; falls back to the template on any error. */
@@ -310,7 +278,6 @@ export async function draftPack(team: PackTeam, facts: BriefFacts, note?: string
     const { text, model } = await claudePack(team, facts, starter, note);
     return { content: text, source: "ai", model };
   } catch (e) {
-    const why = e instanceof Anthropic.APIError ? `Claude API error ${e.status ?? ""}`.trim() : e instanceof Error ? e.message : "Unknown error";
-    return { content: starter, source: "template", fallbackReason: why };
+    return { content: starter, source: "template", fallbackReason: describeError(e) };
   }
 }

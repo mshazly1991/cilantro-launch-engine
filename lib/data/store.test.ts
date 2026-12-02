@@ -107,3 +107,37 @@ describe("Gate 1 for Kretze Pretzels (Tier 2)", () => {
     expect(store.getLaunch("L-002")!.stage).toBe("pilot");
   });
 });
+
+describe("Gate 3: readout, memo and the council's decision", () => {
+  it("can't be submitted before day 7 or without the memo", async () => {
+    expect(store.getReadout("L-002").daysRun).toBe(0);
+    await expect(store.generateMemo("L-002", user("u-khadija"))).rejects.toThrow(/day 7/);
+    expect(() => store.advancePilotClock("L-002", user("u-khadija"), 14)).toThrow(/Experiment Lead/);
+    store.advancePilotClock("L-002", user("u-exp"), 14);
+    expect(store.getReadout("L-002").daysRun).toBe(14);
+    expect(() => store.proposeGate("L-002", user("u-khadija"), "G3", "stop", "Attachment far below bar")).toThrow(/Decision memo/);
+  });
+
+  it("the memo is the agent's, carries the case against, and Stop moves the launch to stopped", async () => {
+    await expect(store.generateMemo("L-002", user("u-marcom"))).rejects.toThrow(/Launch Owner or the Experiment Lead/);
+    await store.generateMemo("L-002", user("u-khadija"));
+    const memo = store.getLaunch("L-002")!.memo!;
+    expect(memo.preparedBy).toBe("agent:readout");
+    expect(memo.content).toContain("## The Case Against");
+    expect(store.listAudit("L-002")[0].actor).toBe("agent:readout");
+    // The owner may propose against the agent's recommendation; the council decides.
+    store.proposeGate("L-002", user("u-khadija"), "G3", "stop", "Attachment far below the locked bar");
+    expect(() => store.decideGate("L-002", user("u-khadija"), "G3", "approve", "")).toThrow();
+    for (const id of ["u-opex", "u-marcom", "u-quality"]) store.decideGate("L-002", user(id), "G3", "approve", "");
+    expect(store.getLaunch("L-002")!.stage).toBe("stopped");
+  });
+
+  it("Spice White Mocha (Tier 1) scales once Ops Excellence and Quality approve", async () => {
+    expect(store.getReadout("L-001").complete).toBe(true);
+    await store.generateMemo("L-001", user("u-shorouk"));
+    store.proposeGate("L-001", user("u-shorouk"), "G3", "scale", "All locked thresholds met");
+    store.decideGate("L-001", user("u-opex"), "G3", "approve", "");
+    store.decideGate("L-001", user("u-quality"), "G3", "approve", "");
+    expect(store.getLaunch("L-001")!.stage).toBe("rollout");
+  });
+});

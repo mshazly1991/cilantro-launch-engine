@@ -1,5 +1,17 @@
 # Changelog
 
+## Milestone 5 – Pilot readout and Gate 3 memo (2026-12-02)
+
+- Pilot Readout agent (`lib/rules/pilot.ts`): daily test-vs-control data, simulated deterministically per launch and labelled "POS – simulated sample data". Measures units per store per day, attachment rate, uplift vs control (net growth across the whole category range, so cannibalisation counts) and complaints per 1,000 units.
+- Results are judged against the thresholds locked at Gate 1. The stop rule written in words at Gate 1 is read and checked day by day (e.g. "Complaints above 5 per 1,000 units for 3 days in a row"); if the agent can't read a rule, it says so.
+- Recommendation rule: SCALE only if every bar is met; STOP if the stop rule fired or a bar is missed by more than half; otherwise ITERATE.
+- Decision memo (`lib/agents/readout.ts`): result vs locked thresholds, recommendation, **the case against** (always present), a rollout and stock plan (areas 1 → 5) or what to change, and data sources. Claude writes it when a key is set; the memo is rejected and the template used if Claude drops the case against or changes the recommendation. Logged as `agent:readout`.
+- Gate 3 checks: pilot running, at least day 7 (early call) or complete, and a current memo with the case against. The Launch Owner may propose against the agent's recommendation, with a reason; the council decides. Stop → stopped, Scale → rollout, Iterate → back to Design (memo and packs cleared).
+- Pilot Readout card: threshold tiles with Met/Missed, stop-rule status, two charts (units per store vs target; range sales test vs control), each with a table view. A logged demo control lets the Experiment Lead or CEO move the pilot clock forward.
+- Shared Claude helper (`lib/agents/claude.ts`) used by the Brief and Readout agents.
+- 10 new tests (63 total). Type check and production build clean. Walked Spice White Mocha through readout, memo and Gate 3 to Rollout in the browser; the Stop path is covered by data-layer tests.
+- Not yet: Day-30/90 keep/fix/kill (milestone 6).
+
 ## Milestone 4 – Brief agent and team packs (2026-12-02)
 
 - Brief agent (`lib/agents/brief.ts`): after Spec lock, drafts one pack per team from the locked record: Marcom (story, English and Arabic menu copy, image brief), Training (build steps, standards, crew script), IT and ERP (coding sheet, which stores to turn on), Quality (inspection checklist, new suppliers to audit), Supply Chain (first pilot order = recipe × forecast × pilot stores × days + 10%).

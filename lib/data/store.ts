@@ -33,6 +33,8 @@ import {
 import type { GateId, GateProposal, PackTeam, PilotDesign } from "@/lib/types";
 import { canDecidePack, canGeneratePacks, canRedraftPack, PACK_TEAM_LABEL, teamsToDraft } from "@/lib/rules/packs";
 import { draftPack, type BriefFacts, type PackDraft } from "@/lib/agents/brief";
+import { buildReadout, canAdvanceClock, canRequestMemo, todayIso, type Readout } from "@/lib/rules/pilot";
+import { draftMemo } from "@/lib/agents/readout";
 
 interface Db {
   launches: Launch[];
@@ -354,6 +356,7 @@ function gateCtx(d: Db, launch: Launch): GateContext {
     others: d.launches.filter((l) => l.id !== launch.id),
     stores: d.stores,
     maxLivePilotsPerArea: d.limits.quarter.maxLivePilotsPerArea,
+    today: todayIso(),
   };
 }
 
@@ -503,6 +506,8 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
       launch.lockedAt = undefined;
       launch.gates = emptyGates();
       launch.packs = undefined; // packs are redrafted after the next Spec lock
+      launch.memo = undefined;
+      launch.pilotClockOffsetDays = undefined;
     }
     d.audit.push(
       event({ actor: "system", action: `Decision: ${String(st.proposal).toUpperCase()}`, details: `Launch moves to ${launch.stage}.`, ...base }),
@@ -613,6 +618,72 @@ export async function redraftPack(launchId: string, user: User, team: PackTeam) 
   const draft = await draftPack(team, briefFacts(d, launch), note);
   if (launch.version !== version) throw new Error("The record changed while the agent was drafting. Try again.");
   storeDraft(d, launch, team, draft, `Redrafted (asked by ${user.name})`, note);
+  save(d);
+}
+
+// ---------- pilot readout and Gate 3 memo ----------
+
+export function getReadout(launchId: string): Readout {
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  return buildReadout(launch, todayIso());
+}
+
+/** Launch Owner or Experiment Lead asks the Pilot Readout agent for the Gate 3 memo. */
+export async function generateMemo(launchId: string, user: User) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const readout = buildReadout(launch, todayIso());
+  const allowed = canRequestMemo(user, launch, readout.daysRun);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const draft = await draftMemo(launch, readout, d.stores);
+  if (buildReadout(launch, todayIso()).daysRun !== readout.daysRun) throw new Error("The pilot moved on while the agent was writing. Try again.");
+  launch.memo = {
+    content: draft.content,
+    source: draft.source,
+    model: draft.model,
+    preparedBy: "agent:readout",
+    requestedBy: user.id,
+    recommendation: readout.recommendation,
+    pilotDay: readout.daysRun,
+    recordVersion: launch.version,
+    generatedAt: nowIso(),
+  };
+  d.audit.push(
+    event({
+      actor: "agent:readout",
+      action: `Drafted Gate 3 memo: recommends ${readout.recommendation.toUpperCase()}`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Day ${readout.daysRun} of ${readout.durationDays}. ${readout.why} ${
+        draft.source === "ai" ? `AI draft (${draft.model}).` : `Template draft: ${draft.fallbackReason ?? "AI not connected"}.`
+      } Asked by ${user.name}.`,
+    }),
+  );
+  save(d);
+}
+
+/** Demo only: move the simulated pilot clock forward. Logged; not a record change. */
+export function advancePilotClock(launchId: string, user: User, days: number) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canAdvanceClock(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (!Number.isInteger(days) || days < 1 || days > 14) throw new Error("Move the clock 1 to 14 days.");
+  const before = buildReadout(launch, todayIso()).daysRun;
+  launch.pilotClockOffsetDays = (launch.pilotClockOffsetDays ?? 0) + days;
+  const after = buildReadout(launch, todayIso()).daysRun;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Demo: moved the pilot clock forward",
+      launchId,
+      recordVersion: launch.version,
+      details: `Pilot day ${before} → ${after}. Simulated data only.`,
+    }),
+  );
   save(d);
 }
 

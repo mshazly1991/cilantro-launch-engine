@@ -4,8 +4,10 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  advancePilotClock,
   createLaunch,
   decideGate,
+  generateMemo,
   decidePack,
   generatePacks,
   redraftPack,
@@ -319,6 +321,20 @@ export async function decidePackAction(launchId: string, team: string, formData:
 export async function redraftPackAction(launchId: string, team: string) {
   const user = await getCurrentUser();
   await redraftPack(launchId, user, packTeam(team));
+  done(launchId);
+}
+
+// ---------- pilot readout (permissions are enforced inside the data store) ----------
+
+export async function generateMemoAction(launchId: string) {
+  const user = await getCurrentUser();
+  await generateMemo(launchId, user);
+  done(launchId);
+}
+
+export async function advancePilotClockAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  advancePilotClock(launchId, user, num(formData.get("days"), "Days", { min: 1 }));
   done(launchId);
 }
 

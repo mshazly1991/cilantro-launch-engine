@@ -168,6 +168,20 @@ export interface TeamPack {
   note?: string;
 }
 
+/** Scale / Iterate / Stop memo. Always carries the strongest case against its own recommendation. */
+export interface ReadoutMemo {
+  content: string;
+  source: "ai" | "template";
+  model?: string;
+  preparedBy: string;
+  requestedBy: string;
+  recommendation: GateProposal;
+  /** Pilot day the memo was written on. A memo from an earlier day is out of date. */
+  pilotDay: number;
+  recordVersion: number;
+  generatedAt: string;
+}
+
 export interface Launch {
   id: string;
   name: string;
@@ -181,6 +195,10 @@ export interface Launch {
   financeCheck?: FinanceCheck;
   gates?: Record<GateId, GateState>;
   packs?: Partial<Record<PackTeam, TeamPack>>;
+  /** Gate 3 decision memo from the Pilot Readout agent. */
+  memo?: ReadoutMemo;
+  /** Demo only: days added to the pilot clock so a 14-day pilot can be shown in minutes. Logged. */
+  pilotClockOffsetDays?: number;
   version: number;
   lockedAt?: string;
   createdAt: string;

@@ -21,7 +21,8 @@ import { FinanceCard } from "@/components/FinanceCard";
 import { GatesPanel } from "@/components/GatesPanel";
 import { PilotDesignCard } from "@/components/PilotDesignCard";
 import { TeamPacksCard } from "@/components/TeamPacksCard";
-import { getGateContext, listStores } from "@/lib/data/store";
+import { getGateContext, getReadout, listStores } from "@/lib/data/store";
+import { PilotReadoutCard } from "@/components/PilotReadoutCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -79,6 +80,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       </div>
 
       <GatesPanel launch={launch} user={user} ctx={ctx} />
+
+      <PilotReadoutCard launch={launch} user={user} readout={getReadout(launch.id)} />
 
       <TeamPacksCard launch={launch} user={user} />
 

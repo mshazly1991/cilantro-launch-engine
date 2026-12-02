@@ -17,6 +17,7 @@ import type {
 import { financeStatus } from "@/lib/agents/finance";
 import { bomCostEgp } from "@/lib/rules/cost";
 import { PACK_TEAM_LABEL, PACK_TEAMS, packsWaiting } from "@/lib/rules/packs";
+import { CASE_AGAINST_HEADING, EARLY_CALL_DAY, pilotDaysRun } from "@/lib/rules/pilot";
 
 export const GATES: GateId[] = ["G1", "G2", "G3", "G4"];
 
@@ -72,6 +73,8 @@ export interface GateContext {
   others: Launch[];
   stores: Store[];
   maxLivePilotsPerArea: number;
+  /** YYYY-MM-DD, for the pilot clock. */
+  today: string;
 }
 
 export function pilotDesignProblems(pd: PilotDesign | undefined): string[] {
@@ -163,8 +166,26 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
   }
 
   if (gate === "G3") {
+    const days = pilotDaysRun(launch, ctx.today);
+    const duration = launch.pilotDesign?.durationDays ?? 14;
+    const memo = launch.memo;
+    const memoOk = Boolean(memo && memo.pilotDay === days && memo.content.includes(CASE_AGAINST_HEADING));
     return [
       { label: "Pilot is running", ok: launch.stage === "pilot", detail: launch.stage === "pilot" ? "Live" : "Not live" },
+      {
+        label: "Pilot long enough",
+        ok: days >= Math.min(EARLY_CALL_DAY, duration),
+        detail: days >= duration ? `Day ${days} of ${duration}: complete` : days >= EARLY_CALL_DAY ? `Day ${days} of ${duration}: early call` : `Day ${days} of ${duration}. Earliest call is day ${EARLY_CALL_DAY}`,
+      },
+      {
+        label: "Decision memo with the case against",
+        ok: memoOk,
+        detail: !memo
+          ? "Not drafted yet"
+          : memo.pilotDay !== days
+            ? `Written on day ${memo.pilotDay}; the pilot is now on day ${days}. Ask for a new one`
+            : `Agent recommends ${memo.recommendation.toUpperCase()}`,
+      },
     ];
   }
 
