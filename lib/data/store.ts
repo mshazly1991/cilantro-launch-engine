@@ -30,7 +30,9 @@ import {
   requiredSeats,
   type GateContext,
 } from "@/lib/rules/gates";
-import type { GateId, GateProposal, PilotDesign } from "@/lib/types";
+import type { GateId, GateProposal, PackTeam, PilotDesign } from "@/lib/types";
+import { canDecidePack, canGeneratePacks, canRedraftPack, PACK_TEAM_LABEL, teamsToDraft } from "@/lib/rules/packs";
+import { draftPack, type BriefFacts, type PackDraft } from "@/lib/agents/brief";
 
 interface Db {
   launches: Launch[];
@@ -500,11 +502,118 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
       launch.stage = "design";
       launch.lockedAt = undefined;
       launch.gates = emptyGates();
+      launch.packs = undefined; // packs are redrafted after the next Spec lock
     }
     d.audit.push(
       event({ actor: "system", action: `Decision: ${String(st.proposal).toUpperCase()}`, details: `Launch moves to ${launch.stage}.`, ...base }),
     );
   }
+}
+
+// ---------- team packs (Brief agent drafts, each team approves its own) ----------
+
+function briefFacts(d: Db, launch: Launch): BriefFacts {
+  return { launch, stores: d.stores, ownerName: d.users.find((u) => u.id === launch.ownerId)?.name ?? "Launch Owner" };
+}
+
+function storeDraft(d: Db, launch: Launch, team: PackTeam, draft: PackDraft, action: string, note?: string) {
+  const prev = launch.packs?.[team];
+  launch.packs ??= {};
+  launch.packs[team] = {
+    team,
+    content: draft.content,
+    source: draft.source,
+    model: draft.model,
+    preparedBy: "agent:brief",
+    status: "draft",
+    draftNumber: (prev?.draftNumber ?? 0) + 1,
+    recordVersion: launch.version,
+    generatedAt: nowIso(),
+  };
+  d.audit.push(
+    event({
+      actor: "agent:brief",
+      action: `${action} ${PACK_TEAM_LABEL[team]} pack`,
+      launchId: launch.id,
+      recordVersion: launch.version,
+      details:
+        draft.source === "ai"
+          ? `AI draft (${draft.model}). Waiting for ${PACK_TEAM_LABEL[team]} to approve.`
+          : `Template draft: ${draft.fallbackReason ?? "AI not connected"}. Waiting for ${PACK_TEAM_LABEL[team]} to approve.`,
+      reason: note,
+    }),
+  );
+}
+
+/** Launch Owner asks the Brief agent for every missing or out-of-date pack. */
+export async function generatePacks(launchId: string, user: User): Promise<PackTeam[]> {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canGeneratePacks(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const teams = teamsToDraft(launch);
+  const version = launch.version;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Asked the Brief agent for team packs",
+      launchId,
+      recordVersion: version,
+      details: teams.map((t) => PACK_TEAM_LABEL[t]).join(", "),
+    }),
+  );
+  const facts = briefFacts(d, launch);
+  const drafts = await Promise.all(teams.map((t) => draftPack(t, facts)));
+  // The record may have changed while the agent was writing; drafts for an old version are dropped.
+  if (launch.version !== version) throw new Error("The record changed while the agent was drafting. Try again.");
+  teams.forEach((t, i) => storeDraft(d, launch, t, drafts[i], "Drafted"));
+  save(d);
+  return teams;
+}
+
+/** A person in the team approves its pack, or sends it back with a note. */
+export function decidePack(launchId: string, user: User, team: PackTeam, decision: "approve" | "changes", note: string) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canDecidePack(user, launch, team);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const why = note.trim();
+  if (decision === "changes" && why.length < 10) throw new Error("Say what to change, in at least 10 characters.");
+  const pack = launch.packs![team]!;
+  pack.status = decision === "approve" ? "approved" : "changes_requested";
+  pack.decidedBy = user.id;
+  pack.decidedAt = nowIso();
+  pack.note = why || undefined;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `${decision === "approve" ? "Approved" : "Asked for changes to"} ${PACK_TEAM_LABEL[team]} pack`,
+      launchId,
+      recordVersion: launch.version,
+      details: `Draft ${pack.draftNumber} (${pack.source === "ai" ? "AI draft" : "template draft"})`,
+      reason: why || undefined,
+    }),
+  );
+  const g2 = launch.gates?.G2;
+  if (g2 && g2.status === "in_review") settleGate(d, launch as Launch & { gates: NonNullable<Launch["gates"]> }, "G2");
+  save(d);
+}
+
+/** Launch Owner or the team asks the agent for a new draft; the team's note is passed to the agent. */
+export async function redraftPack(launchId: string, user: User, team: PackTeam) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canRedraftPack(user, launch, team);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const note = launch.packs?.[team]?.status === "changes_requested" ? launch.packs[team]?.note : undefined;
+  const version = launch.version;
+  const draft = await draftPack(team, briefFacts(d, launch), note);
+  if (launch.version !== version) throw new Error("The record changed while the agent was drafting. Try again.");
+  storeDraft(d, launch, team, draft, `Redrafted (asked by ${user.name})`, note);
+  save(d);
 }
 
 export interface NewLaunchInput {

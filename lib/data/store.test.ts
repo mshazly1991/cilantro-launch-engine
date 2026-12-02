@@ -15,6 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "launch-engine-"));
 const user = (id: string) => store.getUser(id) as User;
 
 beforeAll(async () => {
+  delete process.env.ANTHROPIC_API_KEY; // tests never call the real API
   process.chdir(tmp);
   store = await import("@/lib/data/store");
 });
@@ -73,7 +74,34 @@ describe("Gate 1 for Kretze Pretzels (Tier 2)", () => {
     expect(l.stage).toBe("prepare");
   });
 
-  it("Gate 2 goes live once Ops Excellence confirms", () => {
+  it("Gate 2 can't be submitted until every team approves its pack", async () => {
+    expect(() => store.proposeGate("L-002", user("u-khadija"), "G2")).toThrow(/Team packs approved/);
+    // Only the Launch Owner asks the agent; the drafts come from the agent, not a person.
+    await expect(store.generatePacks("L-002", user("u-quality"))).rejects.toThrow(/Launch Owner/);
+    const teams = await store.generatePacks("L-002", user("u-khadija"));
+    expect(teams).toHaveLength(5);
+    const packs = store.getLaunch("L-002")!.packs!;
+    expect(packs.marcom!.preparedBy).toBe("agent:brief");
+    expect(packs.marcom!.source).toBe("template");
+    expect(store.listAudit("L-002")[0].actor).toBe("agent:brief");
+  });
+
+  it("only the team approves its own pack; the owner never does", async () => {
+    expect(() => store.decidePack("L-002", user("u-khadija"), "marcom", "approve", "")).toThrow(/Only Marcom/);
+    expect(() => store.decidePack("L-002", user("u-quality"), "marcom", "approve", "")).toThrow(/Only Marcom/);
+    expect(() => store.decidePack("L-002", user("u-marcom"), "marcom", "changes", "short")).toThrow(/10 characters/);
+    store.decidePack("L-002", user("u-marcom"), "marcom", "changes", "Shorter Arabic line please");
+    expect(() => store.decidePack("L-002", user("u-marcom"), "marcom", "approve", "")).toThrow(/isn't waiting/);
+    await store.redraftPack("L-002", user("u-marcom"), "marcom");
+    const p = store.getLaunch("L-002")!.packs!.marcom!;
+    expect(p.status).toBe("draft");
+    expect(p.draftNumber).toBe(2);
+    expect(store.listAudit("L-002")[0].reason).toBe("Shorter Arabic line please");
+  });
+
+  it("Gate 2 goes live once all packs are approved and Ops Excellence confirms", () => {
+    const approvers = { marcom: "u-marcom", training: "u-training", it_erp: "u-it", quality: "u-quality", supply: "u-supply" } as const;
+    for (const [team, id] of Object.entries(approvers)) store.decidePack("L-002", user(id), team as keyof typeof approvers, "approve", "");
     store.proposeGate("L-002", user("u-khadija"), "G2");
     store.decideGate("L-002", user("u-opex"), "G2", "approve", "");
     expect(store.getLaunch("L-002")!.stage).toBe("pilot");

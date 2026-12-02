@@ -16,6 +16,7 @@ import type {
 } from "@/lib/types";
 import { financeStatus } from "@/lib/agents/finance";
 import { bomCostEgp } from "@/lib/rules/cost";
+import { PACK_TEAM_LABEL, PACK_TEAMS, packsWaiting } from "@/lib/rules/packs";
 
 export const GATES: GateId[] = ["G1", "G2", "G3", "G4"];
 
@@ -134,8 +135,17 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
       const running = live.filter((o) => (o.pilotDesign?.testStoreIds ?? []).some((s) => areaOf(s) === area)).length;
       return running + 1 > ctx.maxLivePilotsPerArea;
     });
+    const waiting = packsWaiting(launch);
     return [
       { label: "Spec locked at Gate 1", ok: Boolean(launch.lockedAt), detail: launch.lockedAt ? "Locked" : "Not locked" },
+      {
+        label: "Team packs approved",
+        ok: waiting.length === 0,
+        detail:
+          waiting.length === 0
+            ? `All ${PACK_TEAMS.length} teams approved their pack`
+            : `${PACK_TEAMS.length - waiting.length} of ${PACK_TEAMS.length} approved. Waiting for ${waiting.map((t) => PACK_TEAM_LABEL[t]).join(", ")}`,
+      },
       {
         label: "No overlapping pilot",
         ok: clashes.length === 0,

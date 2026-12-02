@@ -6,6 +6,9 @@ import { redirect } from "next/navigation";
 import {
   createLaunch,
   decideGate,
+  decidePack,
+  generatePacks,
+  redraftPack,
   getLaunch,
   getUser,
   listStores,
@@ -17,7 +20,8 @@ import {
   updateCategoryLimits,
   updatePilotDesign,
 } from "@/lib/data/store";
-import type { GateId, GateProposal, ThresholdMetric } from "@/lib/types";
+import type { GateId, GateProposal, PackTeam, ThresholdMetric } from "@/lib/types";
+import { PACK_TEAMS } from "@/lib/rules/packs";
 import { getCurrentUser, VIEW_AS_COOKIE } from "@/lib/session";
 import { canCreateLaunch, canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/permissions";
 import { egp } from "@/lib/format";
@@ -288,6 +292,33 @@ export async function removeThreshold(launchId: string, index: number, formData:
     },
     lockReason(formData),
   );
+  done(launchId);
+}
+
+// ---------- team packs (permissions are enforced inside the data store) ----------
+
+function packTeam(t: string): PackTeam {
+  if (!PACK_TEAMS.includes(t as PackTeam)) throw new Error("Unknown team.");
+  return t as PackTeam;
+}
+
+export async function generatePacksAction(launchId: string) {
+  const user = await getCurrentUser();
+  await generatePacks(launchId, user);
+  done(launchId);
+}
+
+export async function decidePackAction(launchId: string, team: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const decision = String(formData.get("decision"));
+  if (decision !== "approve" && decision !== "changes") throw new Error("Choose approve or ask for changes.");
+  decidePack(launchId, user, packTeam(team), decision, String(formData.get("note") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function redraftPackAction(launchId: string, team: string) {
+  const user = await getCurrentUser();
+  await redraftPack(launchId, user, packTeam(team));
   done(launchId);
 }
 

@@ -144,6 +144,30 @@ export interface GateState {
   decidedAt?: string;
 }
 
+/** The teams that get a pack from the Brief agent before Go-live. Each is approved by a person in that team. */
+export type PackTeam = "marcom" | "training" | "it_erp" | "quality" | "supply";
+
+export type PackStatus = "draft" | "approved" | "changes_requested";
+
+export interface TeamPack {
+  team: PackTeam;
+  /** Simple markdown: ## headings, - bullets, 1. steps, **bold**. */
+  content: string;
+  /** "ai" = written by Claude; "template" = fixed template because AI isn't connected. */
+  source: "ai" | "template";
+  model?: string;
+  /** Always the agent. A person never approves a pack they prepared. */
+  preparedBy: string;
+  status: PackStatus;
+  draftNumber: number;
+  /** Record version the pack was drafted from. If the record changes, the pack is out of date. */
+  recordVersion: number;
+  generatedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  note?: string;
+}
+
 export interface Launch {
   id: string;
   name: string;
@@ -156,6 +180,7 @@ export interface Launch {
   tierReasons: string[];
   financeCheck?: FinanceCheck;
   gates?: Record<GateId, GateState>;
+  packs?: Partial<Record<PackTeam, TeamPack>>;
   version: number;
   lockedAt?: string;
   createdAt: string;

@@ -1,5 +1,15 @@
 # Changelog
 
+## Milestone 4 – Brief agent and team packs (2026-12-02)
+
+- Brief agent (`lib/agents/brief.ts`): after Spec lock, drafts one pack per team from the locked record: Marcom (story, English and Arabic menu copy, image brief), Training (build steps, standards, crew script), IT and ERP (coding sheet, which stores to turn on), Quality (inspection checklist, new suppliers to audit), Supply Chain (first pilot order = recipe × forecast × pilot stores × days + 10%).
+- With `ANTHROPIC_API_KEY` set, Claude writes each pack (model from `ANTHROPIC_MODEL`, default `claude-opus-5-5`, with server-side refusal fallback). Without a key, or on any error, the agent uses a labelled template draft. The key stays on the server. See `.env.example`.
+- Pack rules (`lib/rules/packs.ts`): only a Launch Owner asks for packs; only that team approves its own pack (the agent and the owner never do); asking for changes needs a note, which goes to the agent for the next draft; a record change makes packs out of date.
+- Gate 2 check "Team packs approved": Go-live can't be submitted until all 5 are approved against the current record.
+- Team Packs card on the launch page: progress, "AI draft" tag on every pack, approve / ask for changes / redraft. Every draft and decision is logged (`agent:brief` for drafts).
+- 10 new tests (53 total). Type check and production build clean. Walked Kretze Pretzels through Gate 1, packs (including a changes round) and Gate 2 to a live pilot in the browser.
+- Not yet: pilot readout and Scale memo (milestone 5), Day-30/90 review (milestone 6).
+
 ## Milestone 3 – Gates, council, vetoes, threshold lock (2026-12-02)
 
 - Gate engine (`lib/rules/gates.ts`): seats per gate and tier, automatic checks, rounds, approve/veto in writing.

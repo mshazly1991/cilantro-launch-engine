@@ -20,6 +20,7 @@ import { buttonClass, Card, CardTitle, CategoryChip, ghostButtonClass, Source, S
 import { FinanceCard } from "@/components/FinanceCard";
 import { GatesPanel } from "@/components/GatesPanel";
 import { PilotDesignCard } from "@/components/PilotDesignCard";
+import { TeamPacksCard } from "@/components/TeamPacksCard";
 import { getGateContext, listStores } from "@/lib/data/store";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
@@ -78,6 +79,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
       </div>
 
       <GatesPanel launch={launch} user={user} ctx={ctx} />
+
+      <TeamPacksCard launch={launch} user={user} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
