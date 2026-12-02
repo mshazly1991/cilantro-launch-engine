@@ -4,11 +4,34 @@
 
 | # | Stage | Agents do | People decide |
 |---|---|---|---|
-| 1 | **Find and bet** | Rank opportunities (later: Scout agent) | Launch Council picks bets monthly; each bet has an owner and a reason |
+| 1 | **Find and bet** | Scout agent writes a card per idea in the Idea Inbox and ranks them (milestone 7) | Launch Council picks bets monthly; each bet has an owner and a reason |
 | 2 | **Design and validate** | Draft spec, BOM, cost, 3 price options, measurable standards; forecast demand; summarise panel feedback | R&D sets the recipe; Tasting Team judges taste; Quality signs food safety and shelf life |
 | 3 | **Prepare** | Brief agent generates every team pack from the Launch Record | Each team approves its own pack in one step |
 | 4 | **Pilot** | Pilot Readout agent: daily results vs control; alerts | Experiment Lead watches; early stop only under locked rules |
 | 5 | **Roll out and sustain** | Release stock, materials, training, coding area by area (areas 1→5) | Ops confirms each area; Quality checks against standards |
+
+### Stage 1 in detail: Idea Inbox → Scout → monthly council (milestone 7, not built yet)
+
+- **Idea Inbox:** anyone can submit an idea:
+  - a one-line idea;
+  - the source: sales data, customer feedback or Talabat reviews, store staff, seasonal calendar, supplier, competitor, or portfolio gap;
+  - the evidence;
+  - who submitted it.
+- **Portfolio prompts:** the portfolio also raises prompts into the inbox, for example no Tier 3 bet this quarter, a menu slot freeing up, or a weak daypart or category.
+- **Scout agent (Level 1, draft only):** writes a card per idea:
+  - the idea and why now;
+  - the evidence, with sources ("POS – sample data", later "Zaki certified metric");
+  - a provisional tier;
+  - a rough sales range and margin range;
+  - the case against, including cannibalisation risk.
+
+  It ranks the cards and never picks.
+- **Monthly Launch Council:**
+  - Picks ideas. Each pick gets an owner and a written reason, and the council checks the quarter's launch budget and free menu slots first.
+  - A picked idea becomes a Launch Record in **Design**, linked back to its idea. The council's pick counts as that launch's bet decision (G0), recorded with the pick's reason.
+  - Unpicked ideas stay in the inbox for next month.
+- Every step (submit, Scout card, rank, pick, carry over) is logged in the audit log.
+- Launches created directly (today's "New launch") still start in Find and bet and go through the G0 bet decision as now.
 
 ## Gates
 

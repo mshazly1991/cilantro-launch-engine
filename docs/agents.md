@@ -57,10 +57,16 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 
 Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the audit log as `agent:<name>`, output tagged "AI draft", every number shows its source, and no agent approves its own work or decides go-live, scale or kill. Each runs on sample data now and has a data adapter so it can switch to the real system later without UI changes.
 
-### Scout agent (Find stage) – Level 1 · milestone 7
-- **Input:** ideas entered by people; sample sales trends by category ("Sales – sample data", later Zaki certified metrics).
-- **Output:** a ranked opportunity list with the reasons and numbers behind each rank.
-- **Never:** picks the bets. The Launch Council does, monthly.
+### Scout agent (Find stage, works from the Idea Inbox) – Level 1, draft only · milestone 7
+- **Input:** the ideas in the Idea Inbox (submitted by anyone, or raised as portfolio prompts; see `docs/workflow-and-gates.md`, Stage 1), and sample sales trends by category ("POS – sample data", later "Zaki certified metric").
+- **Output:** one card per idea, tagged "AI draft":
+  - the idea and why now;
+  - the evidence, each item with its source;
+  - a provisional tier (the Tiering agent sets the real tier once the record exists);
+  - a rough sales range and margin range;
+  - the case against, including cannibalisation risk.
+- **Ranks** the cards, with the reasons behind each rank.
+- **Never:** picks the bets. The monthly Launch Council does.
 
 ### Formulator agent (Design stage) – Level 1 · milestone 7
 - **Input:** the idea, existing ingredients and equipment, category limits.
