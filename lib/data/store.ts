@@ -40,7 +40,7 @@ import { cairoDate } from "@/lib/rules/dates";
 import { egp } from "@/lib/format";
 import { canOverrideCapacity, capacitySignature, DEFAULT_MAX_PREP_SECONDS, runCapacityCheck } from "@/lib/rules/capacity";
 import { canCompleteCloseOut, canConfirmEarlyStop, canPublish, closeOutTasks, PUBLISH_CHANNELS } from "@/lib/rules/closeout";
-import { canCreateLaunch, canManageUsers } from "@/lib/rules/permissions";
+import { canManageUsers } from "@/lib/rules/permissions";
 import { computeTier } from "@/lib/rules/tier";
 import { failingReasons, overrideStillApplies, runFinanceCheck } from "@/lib/agents/finance";
 import {
@@ -73,8 +73,29 @@ import {
   type MenuSlots as MenuSlotsInfo,
 } from "@/lib/rules/portfolio";
 import type { MenuDecision } from "@/lib/types";
+import type { Idea, IdeaSource } from "@/lib/types";
+import {
+  canCloseCouncil,
+  canPickIdea,
+  canSubmitIdea,
+  councilMonthOf,
+  isPickable,
+  portfolioPrompts,
+  sketchSpec,
+  validatePick,
+  type PickInput,
+} from "@/lib/rules/ideas";
+import { buildCard, polishWhyNow, rankCards } from "@/lib/agents/scout";
+import { budgetUsedEgp } from "@/lib/rules/budget";
+import { canEditSpec } from "@/lib/rules/permissions";
+import { draftFormulation } from "@/lib/agents/formulator";
+import { draftForecast } from "@/lib/agents/forecaster";
+import { draftStudio } from "@/lib/agents/studio";
+import { answer, findLaunch as findLaunchForQuestion, type AssistantAnswer } from "@/lib/agents/assistant";
+import { approvedMarcomPack, canDecideStudio, canRequestStudio } from "@/lib/rules/studio";
 
 interface Db {
+  ideas?: Idea[];
   launches: Launch[];
   stores: Store[];
   users: User[];
@@ -85,12 +106,49 @@ interface Db {
   budgetQuarter?: string;
 }
 
-type SeedLaunch = Omit<Launch, "tier" | "tierReasons" | "version" | "createdAt" | "updatedAt">;
+type SeedLaunch = Omit<Launch, "tier" | "tierReasons" | "version" | "createdAt" | "updatedAt" | "ideaId">;
+type SeedIdea = Pick<Idea, "id" | "title" | "category" | "source" | "evidence" | "submittedBy" | "priceEgp" | "needs">;
 interface SeedFile {
   limits: Record<Category, CategoryLimits> & { quarter: QuarterLimits };
   stores: Store[];
   users: User[];
   launches: SeedLaunch[];
+  ideas?: SeedIdea[];
+}
+
+export const SAMPLE_PICK_REASON = "Sample data: picked before the Idea Inbox existed";
+
+/** A picked idea for a launch that existed before the Idea Inbox (sample data, or a saved file from before milestone 7). */
+function seedIdeaFor(l: Launch, id: string, at: string): Idea {
+  return {
+    id,
+    title: l.name,
+    category: l.category,
+    kind: "submitted",
+    source: "portfolio_gap",
+    evidence: l.spec.description,
+    priceEgp: l.spec.proposedPriceEgp,
+    submittedBy: l.ownerId,
+    submittedAt: at,
+    status: "picked",
+    councilMonth: councilMonthOf(at),
+    pick: { ownerId: l.ownerId, reason: SAMPLE_PICK_REASON, decidedBy: "system", role: "ceo", at, budgetLeftEgp: 0, freeMenuSlots: 0 },
+    launchId: l.id,
+  };
+}
+
+const ideaNumber = (id: string) => Number(id.replace(/\D/g, "")) || 0;
+const nextIdeaId = (ideas: Idea[]) => `I-${String(ideas.reduce((m, i) => Math.max(m, ideaNumber(i.id)), 0) + 1).padStart(3, "0")}`;
+
+/** Sample launches that hadn't reached their bet decision start in Design: the council's pick is Gate 0. */
+function pickedIntoDesign(l: Launch, at: string) {
+  if (l.stage !== "find") return false;
+  l.stage = "design";
+  if (l.gates) {
+    l.gates.G0.status = "passed";
+    l.gates.G0.decidedAt = at;
+  }
+  return true;
 }
 
 const DB_PATH = path.join(process.cwd(), "data", "db.json");
@@ -116,10 +174,14 @@ function fromSeed(): Db {
   const limits: Limits = { categories: categories as Record<Category, CategoryLimits>, quarter };
   const at = nowIso();
   const audit: AuditEvent[] = [];
+  const ideas: Idea[] = [];
   const launches = seed.launches.map((s) => {
     const t = computeTier(s.spec, limits.categories[s.category]);
-    const launch: Launch = { ...s, tier: t.tier, tierReasons: t.reasons, version: 1, createdAt: at, updatedAt: at };
-    audit.push(event({ actor: "system", action: "Loaded from sample data", launchId: s.id, recordVersion: 1, details: "" }, at));
+    const ideaId = `I-${String(ideaNumber(s.id)).padStart(3, "0")}`;
+    const launch: Launch = { ...s, ideaId, tier: t.tier, tierReasons: t.reasons, version: 1, createdAt: at, updatedAt: at };
+    pickedIntoDesign(launch, at);
+    ideas.push(seedIdeaFor(launch, ideaId, at));
+    audit.push(event({ actor: "system", action: "Loaded from sample data", launchId: s.id, ideaId, recordVersion: 1, details: `Linked to idea ${ideaId} (${SAMPLE_PICK_REASON.toLowerCase()}).` }, at));
     audit.push(
       event(
         { actor: "agent:tiering", action: `Set tier ${t.tier}`, launchId: s.id, recordVersion: 1, details: t.reasons.join("; ") },
@@ -128,11 +190,16 @@ function fromSeed(): Db {
     );
     return launch;
   });
-  const d: Db = { launches, stores: seed.stores, users: seed.users, limits, audit };
+  for (const s of seed.ideas ?? []) {
+    ideas.push({ ...s, kind: "submitted", submittedAt: at, status: "open" });
+    audit.push(event({ actor: `user:${s.submittedBy}`, action: "Submitted an idea", ideaId: s.id, details: `${s.title} (sample data)` }, at));
+  }
+  const d: Db = { ideas, launches, stores: seed.stores, users: seed.users, limits, audit };
   for (const l of launches) {
     refreshFinance(d, l);
     refreshCapacity(d, l);
   }
+  scoutIdeas(d);
   return d;
 }
 
@@ -178,6 +245,34 @@ function db(): Db {
       l.thresholdsLockedAt = l.lockedAt;
       changed = true;
     }
+  }
+  // Milestone 7: every launch comes from a picked idea. Data saved before the Idea Inbox gets linked seed ideas, logged once.
+  if (!loaded.ideas || loaded.launches.some((l) => !l.ideaId)) {
+    const at = nowIso();
+    loaded.ideas = loaded.ideas ?? [];
+    const linked: string[] = [];
+    for (const l of loaded.launches) {
+      if (l.ideaId) continue;
+      const id = nextIdeaId(loaded.ideas);
+      loaded.ideas.push(seedIdeaFor(l, id, at));
+      l.ideaId = id;
+      const moved = pickedIntoDesign(l, at);
+      linked.push(`${l.id} → ${id}${moved ? " (moved to Design: the pick is its bet decision)" : ""}`);
+    }
+    const known = new Set(loaded.ideas.map((i) => i.title));
+    for (const s of (seedFile as unknown as SeedFile).ideas ?? []) {
+      if (known.has(s.title)) continue;
+      loaded.ideas.push({ ...s, id: nextIdeaId(loaded.ideas), kind: "submitted", submittedAt: at, status: "open" });
+    }
+    loaded.audit.push(
+      event({
+        actor: "system",
+        action: "Upgraded to the Idea Inbox",
+        details: `Every launch now comes from a picked idea. ${SAMPLE_PICK_REASON}. ${linked.join("; ") || "No launches to link"}.`,
+      }),
+    );
+    scoutIdeas(loaded);
+    changed = true;
   }
   // A new quarter (or data saved before budget spends were recorded): the budget resets, so re-check open launches.
   const quarter = quarterOf(todayIso());
@@ -1090,6 +1185,11 @@ export function runTimers(now = nowIso()) {
       changed = true;
     }
   }
+  if (raisePortfolioPrompts(d)) changed = true;
+  // Scout keeps its cards current (monthly trends, menu slots, new launches); only a changed ranking is logged.
+  const cards = JSON.stringify((d.ideas ?? []).map((i) => i.scoutCard));
+  scoutIdeas(d);
+  if (JSON.stringify((d.ideas ?? []).map((i) => i.scoutCard)) !== cards) changed = true;
   if (changed) save(d);
 }
 
@@ -1346,6 +1446,65 @@ export function decidePack(launchId: string, user: User, team: PackTeam, decisio
   save(d);
 }
 
+// ---------- Studio agent (milestone 7): image and video briefs, Marcom approves ----------
+
+export async function generateStudioBrief(launchId: string, user: User) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canRequestStudio(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const pack = approvedMarcomPack(launch)!;
+  const version = launch.version;
+  const draft = await draftStudio(launch, pack.content);
+  if (launch.version !== version) throw new Error("The record changed while the agent was drafting. Try again.");
+  launch.studioBrief = {
+    content: draft.content,
+    source: draft.source,
+    model: draft.model,
+    preparedBy: "agent:studio",
+    marcomDraftNumber: pack.draftNumber,
+    recordVersion: version,
+    draftNumber: (launch.studioBrief?.draftNumber ?? 0) + 1,
+    generatedAt: nowIso(),
+    status: "draft",
+  };
+  d.audit.push(
+    event({
+      actor: "agent:studio",
+      action: "Drafted the image and video brief",
+      launchId,
+      recordVersion: version,
+      details: `Asked by ${user.name}. Draft ${launch.studioBrief.draftNumber}, from Marcom pack draft ${pack.draftNumber}. ${draft.source === "ai" ? `AI draft (${draft.model})` : `Template draft (${draft.fallbackReason})`}. Marcom approves; nothing is published by the agent.`,
+    }),
+  );
+  save(d);
+}
+
+export function decideStudioBrief(launchId: string, user: User, decision: "approve" | "changes", note: string) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  const allowed = canDecideStudio(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const why = note.trim();
+  if (decision === "changes" && why.length < 10) throw new Error("Say what to change, in at least 10 characters.");
+  const b = launch.studioBrief!;
+  b.status = decision === "approve" ? "approved" : "changes_requested";
+  b.decidedBy = user.id;
+  b.decidedAt = nowIso();
+  b.note = why || undefined;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: decision === "approve" ? "Approved the image and video brief" : "Asked for changes to the image and video brief",
+      launchId,
+      recordVersion: launch.version,
+      details: `Studio draft ${b.draftNumber} (${b.source === "ai" ? "AI draft" : "template draft"}).`,
+      reason: why || undefined,
+    }),
+  );
+  save(d);
+}
+
 /** The reviewing team edits the agent's draft before approving it. The edit is logged; approval is a separate step. */
 export function editPack(launchId: string, user: User, team: PackTeam, content: string) {
   const d = db();
@@ -1477,42 +1636,159 @@ export function advancePilotClock(launchId: string, user: User, days: number) {
   save(d);
 }
 
-export interface NewLaunchInput {
-  name: string;
-  category: Category;
-  description: string;
-  proposedPriceEgp: number;
-  targetCustomer: string;
+// ---------- Idea Inbox and the monthly Launch Council (milestone 7) ----------
+
+export const listIdeas = (): Idea[] => db().ideas ?? [];
+export const getIdea = (id: string): Idea | undefined => listIdeas().find((i) => i.id === id);
+
+function freeMenuSlots(d: Db): number {
+  const s = menuSlots(d.launches, d.limits.quarter.menuSlots);
+  return Math.max(0, s.total - s.used);
 }
 
-export function createLaunch(user: User, input: NewLaunchInput): Launch {
-  if (!canCreateLaunch(user)) throw new Error("Only a Launch Owner can start a new launch.");
+function budgetLeft(d: Db): number {
+  return d.limits.quarter.launchBudgetEgp - budgetUsedEgp(d.launches, todayIso());
+}
+
+/** What the council checks before picking: the quarter's launch budget left and free menu slots. */
+export function getCouncilFacts() {
   const d = db();
+  return { budgetLeftEgp: budgetLeft(d), budgetEgp: d.limits.quarter.launchBudgetEgp, freeMenuSlots: freeMenuSlots(d), month: councilMonthOf(nowIso()) };
+}
+
+/**
+ * Scout (Level 1, draft only) writes a card for each idea still in the inbox and ranks them.
+ * Numbers are rebuilt from the latest sample data; an AI-written "why now" is kept. New cards and a
+ * changed ranking are logged as agent:scout. Scout never picks.
+ */
+function scoutIdeas(d: Db) {
+  const ideas = (d.ideas ?? []).filter(isPickable);
+  const ctx = { launches: d.launches, bands: d.limits.categories, freeMenuSlots: freeMenuSlots(d), today: todayIso() };
+  const ranked = rankCards(ideas.map((i) => ({ id: i.id, idea: i, card: buildCard(i, ctx) })));
+  const before = ideas.filter((i) => i.scoutCard).sort((a, b) => a.scoutCard!.rank - b.scoutCard!.rank).map((i) => i.id).join(",");
+  const at = nowIso();
+  for (const r of ranked) {
+    const prev = r.idea.scoutCard;
+    const keepAi = prev?.source === "ai" ? { whyNow: prev.whyNow, source: prev.source, model: prev.model } : {};
+    r.idea.scoutCard = { ...r.card, ...keepAi, rank: r.rank, rankReasons: r.rankReasons, generatedAt: prev?.generatedAt ?? at };
+    if (!prev) {
+      d.audit.push(
+        event({
+          actor: "agent:scout",
+          action: "Wrote a Scout card",
+          ideaId: r.idea.id,
+          details: `${r.idea.title}: provisional Tier ${r.card.provisionalTier}; ${r.card.salesRange.low}–${r.card.salesRange.high} ${r.card.salesRange.unit} (${r.card.salesRange.source}); cannibalisation ${r.card.cannibalisationRisk.level}. AI draft; the council picks.`,
+        }),
+      );
+    }
+  }
+  const after = ranked.map((r) => r.id).join(",");
+  if (ranked.length && after !== before) {
+    d.audit.push(
+      event({
+        actor: "agent:scout",
+        action: "Ranked the Idea Inbox",
+        details: ranked.map((r) => `${r.rank}. ${r.idea.title} (score ${r.card.score})`).join("; "),
+      }),
+    );
+  }
+}
+
+export interface NewIdeaInput {
+  title: string;
+  category?: Category;
+  source: IdeaSource;
+  evidence: string;
+  priceEgp?: number;
+  needs?: Idea["needs"];
+}
+
+/** Anyone submits an idea. Scout writes its card and re-ranks the inbox straight away. */
+export function submitIdea(user: User, input: NewIdeaInput): Idea {
+  const allowed = canSubmitIdea(user);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const title = input.title.trim();
+  if (title.length < 5) throw new Error("Write the idea in one line (at least 5 characters).");
+  if (input.evidence.trim().length < 10) throw new Error("Say what you saw that points to it (at least 10 characters).");
+  if (input.priceEgp !== undefined && (!Number.isFinite(input.priceEgp) || input.priceEgp < 0)) throw new Error("The price must be a positive number.");
+  const d = db();
+  d.ideas = d.ideas ?? [];
+  const idea: Idea = {
+    id: nextIdeaId(d.ideas),
+    title,
+    category: input.category,
+    kind: "submitted",
+    source: input.source,
+    evidence: input.evidence.trim(),
+    priceEgp: input.priceEgp || undefined,
+    needs: input.needs,
+    submittedBy: user.id,
+    submittedAt: nowIso(),
+    status: "open",
+  };
+  d.ideas.push(idea);
+  d.audit.push(event({ actor: `user:${user.id}`, action: "Submitted an idea", ideaId: idea.id, details: `${title}. Source: ${input.source.replace(/_/g, " ")}.` }));
+  scoutIdeas(d);
+  save(d);
+  return idea;
+}
+
+/** When Claude is connected, Scout rewrites the card's "why now" in plain words (numbers unchanged). Logged. */
+export async function polishScoutCard(ideaId: string): Promise<void> {
+  const d = db();
+  const idea = d.ideas?.find((i) => i.id === ideaId);
+  if (!idea?.scoutCard || !isPickable(idea)) return;
+  const polished = await polishWhyNow(idea, idea.scoutCard);
+  if (polished.source !== "ai") return;
+  idea.scoutCard = { ...idea.scoutCard, ...polished };
+  d.audit.push(event({ actor: "agent:scout", action: "Rewrote the card's why-now with AI", ideaId, details: `Model ${polished.model}. Numbers unchanged.` }));
+  save(d);
+}
+
+/**
+ * The council's pick: the ONLY way a Launch Record is created (integrity: all launches come through
+ * the inbox). It records the owner, the reason, the budget left and free menu slots, and is the
+ * launch's bet decision (Gate 0). The launch starts in Design, linked to its idea.
+ */
+export function pickIdea(user: User, ideaId: string, input: PickInput): Launch {
+  const d = db();
+  const idea = d.ideas?.find((i) => i.id === ideaId);
+  if (!idea) throw new Error(`Idea ${ideaId} not found`);
+  const allowed = canPickIdea(user, idea);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const owner = d.users.find((u) => u.id === input.ownerId);
+  const invalid = validatePick(idea, input, owner);
+  if (invalid) throw new Error(invalid);
+  const left = budgetLeft(d);
+  if (left <= 0) throw new Error("No launch budget is left this quarter. Finance can raise it in Rules.");
+  const slots = freeMenuSlots(d);
+
+  const category = (idea.category ?? input.category)!;
+  const priceEgp = (input.priceEgp ?? idea.priceEgp)!;
+  const spec: Spec = { ...sketchSpec({ ...idea, priceEgp }, d.limits.categories[category]), description: idea.evidence ? `${idea.title}. ${idea.evidence}` : idea.title, targetCustomer: "", prepSeconds: 0 };
+  const t = computeTier(spec, d.limits.categories[category]);
+  const at = nowIso();
   const maxNum = d.launches.reduce((m, l) => Math.max(m, Number(l.id.replace(/\D/g, "")) || 0), 0);
   const id = `L-${String(maxNum + 1).padStart(3, "0")}`;
-  const spec: Spec = {
-    description: input.description,
-    ingredients: [],
-    equipment: [],
-    newCategory: false,
-    newPartner: false,
-    capexEgp: 0,
-    proposedPriceEgp: input.proposedPriceEgp,
-    standards: [],
-    shelfLifeHours: 0,
-    forecastUnitsPerStorePerDay: 0,
-    targetCustomer: input.targetCustomer,
-    prepSeconds: 0,
+  const gates = emptyGates();
+  gates.G0 = {
+    gate: "G0",
+    status: "passed",
+    round: 1,
+    proposedBy: owner!.id,
+    proposedAt: at,
+    proposalReason: input.reason.trim(),
+    approvals: [{ id: newId("ap"), round: 1, userId: user.id, role: user.role, decision: "approve", reason: input.reason.trim(), recordVersion: 1, at }],
+    decidedAt: at,
   };
-  const t = computeTier(spec, d.limits.categories[input.category]);
-  const at = nowIso();
   const launch: Launch = {
     id,
-    name: input.name,
-    category: input.category,
-    ownerId: user.id,
-    stage: "find",
-    gates: emptyGates(),
+    ideaId: idea.id,
+    name: input.name?.trim() || idea.title,
+    category,
+    ownerId: owner!.id,
+    stage: "design",
+    gates,
     spec,
     tier: t.tier,
     tierReasons: t.reasons,
@@ -1521,14 +1797,169 @@ export function createLaunch(user: User, input: NewLaunchInput): Launch {
     updatedAt: at,
   };
   d.launches.push(launch);
-  d.audit.push(event({ actor: `user:${user.id}`, action: "Created launch", launchId: id, recordVersion: 1, details: input.name }, at));
+  idea.status = "picked";
+  idea.councilMonth = councilMonthOf(at);
+  idea.launchId = id;
+  idea.pick = { ownerId: owner!.id, reason: input.reason.trim(), decidedBy: user.id, role: user.role, at, budgetLeftEgp: left, freeMenuSlots: slots };
+  const checked = `Budget left this quarter ${egp(left)}; ${slots} free menu slot${slots === 1 ? "" : "s"}.`;
+  d.audit.push(event({ actor: `user:${user.id}`, action: "Council picked the idea", ideaId: idea.id, launchId: id, details: `${idea.title} → ${id}. Owner: ${owner!.name}. ${checked}`, reason: input.reason.trim() }, at));
   d.audit.push(
-    event({ actor: "agent:tiering", action: `Set tier ${t.tier}`, launchId: id, recordVersion: 1, details: t.reasons.join("; ") }, at),
+    event({ actor: `user:${user.id}`, action: "Gate 0 passed: council pick", launchId: id, ideaId: idea.id, recordVersion: 1, details: `Created in Design from idea ${idea.id}. ${checked}`, reason: input.reason.trim() }, at),
   );
+  d.audit.push(event({ actor: "agent:tiering", action: `Set tier ${t.tier}`, launchId: id, recordVersion: 1, details: t.reasons.join("; ") }, at));
   refreshFinance(d, launch);
   refreshCapacity(d, launch);
+  scoutIdeas(d);
   save(d);
   return launch;
+}
+
+// ---------- "Ask the Launch Engine" assistant (Level 1: read and explain) ----------
+
+/** Answers a question from the records for the viewer's role. Every question and answer is logged. Never writes a record. */
+export async function askAssistant(user: User, question: string, pageLaunchId?: string): Promise<AssistantAnswer> {
+  const q = question.trim().slice(0, 500);
+  if (q.length < 3) throw new Error("Ask a question.");
+  const d = db();
+  const world = { launches: d.launches, ideas: d.ideas ?? [], ctxFor: (l: Launch) => gateCtx(d, l) };
+  const a = await answer(user, q, world, pageLaunchId);
+  const launchId = findLaunchForQuestion(q, d.launches, pageLaunchId)?.id;
+  d.audit.push(
+    event({
+      actor: "agent:assistant",
+      action: "Answered a question",
+      launchId,
+      details: `Asked by ${user.name} (${user.role.replace(/_/g, " ")}): "${q}". ${a.kind === "rules" ? "Rule-based answer (not AI)" : a.kind === "ai" ? `AI answer (${a.model})` : "AI not connected"}. Sources: ${a.sources.join("; ") || "none"}. Answer: ${a.text.replace(/\s+/g, " ").slice(0, 300)}`,
+    }),
+  );
+  save(d);
+  return a;
+}
+
+// ---------- Design agents: Formulator and Forecaster (Level 1, the Launch Owner applies) ----------
+
+function designAgentAllowed(user: User, launch: Launch) {
+  if (!canEditSpec(user, launch)) throw new Error(launch.lockedAt ? "The record is locked at Spec lock." : "Only a Launch Owner asks the Design agents.");
+  if (launch.stage !== "design") throw new Error("The Design agents work in the Design stage.");
+}
+
+/** Formulator drafts the recipe, cost and three price options. Logged as agent:formulator. */
+export function askFormulator(launchId: string, user: User) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  designAgentAllowed(user, launch);
+  const draft = draftFormulation(launch, d.launches.filter((l) => l.id !== launchId), d.limits.categories[launch.category]);
+  launch.formulatorDraft = { ...draft, generatedAt: nowIso() };
+  d.audit.push(
+    event({
+      actor: "agent:formulator",
+      action: "Drafted the recipe and price options",
+      launchId,
+      recordVersion: launch.version,
+      details: `Asked by ${user.name}. ${draft.ingredients.length} ingredients, cost ${egp(draft.costEgp)} per unit. Options: ${draft.priceOptions.map((p) => `${p.label} ${egp(p.priceEgp)} (${p.marginPct}%)`).join(", ")}. AI draft; the Launch Owner chooses the price. Source: ${draft.source}.`,
+    }),
+  );
+  save(d);
+}
+
+/** The Launch Owner applies the Formulator draft, choosing one price option or keeping today's price. */
+export function applyFormulation(launchId: string, user: User, priceOption: number | "keep") {
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  designAgentAllowed(user, launch);
+  const draft = launch.formulatorDraft;
+  if (!draft || draft.appliedAt) throw new Error("Ask the Formulator for a new draft first.");
+  if (draft.recordVersion !== launch.version) throw new Error("The record changed since this draft. Ask the Formulator again.");
+  const option = priceOption === "keep" ? undefined : draft.priceOptions[priceOption];
+  if (priceOption !== "keep" && !option) throw new Error("Choose one of the three price options, or keep today's price.");
+  return applyChange(launchId, user, "Applied the Formulator draft", (l) => {
+    l.spec.ingredients = draft.ingredients.map((i) => ({ ...i }));
+    l.spec.equipment = draft.equipment.map((e) => ({ ...e }));
+    if (!l.spec.prepSeconds) l.spec.prepSeconds = draft.prepSeconds;
+    if (option) l.spec.proposedPriceEgp = option.priceEgp;
+    l.formulatorDraft = { ...draft, appliedAt: nowIso(), appliedBy: user.id };
+    return `${draft.ingredients.length} ingredients, cost ${egp(draft.costEgp)} per unit. ${option ? `Price chosen by the owner: ${option.label} ${egp(option.priceEgp)}.` : `Price kept at ${egp(l.spec.proposedPriceEgp)}.`}`;
+  }, {});
+}
+
+/** Forecaster estimates units per store per day from comparables. Logged as agent:forecaster. */
+export function askForecaster(launchId: string, user: User) {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  designAgentAllowed(user, launch);
+  const draft = draftForecast(launch, d.launches, d.limits.categories[launch.category].minMarginPct, todayIso());
+  launch.forecastDraft = { ...draft, generatedAt: nowIso() };
+  d.audit.push(
+    event({
+      actor: "agent:forecaster",
+      action: "Drafted a forecast",
+      launchId,
+      recordVersion: launch.version,
+      details: `Asked by ${user.name}. ${draft.unitsPerStorePerDay} units per store per day (range ${draft.low}–${draft.high}). ${draft.method} Source: ${draft.source}.`,
+    }),
+  );
+  save(d);
+}
+
+export function applyForecast(launchId: string, user: User) {
+  const launch = getLaunch(launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  designAgentAllowed(user, launch);
+  const draft = launch.forecastDraft;
+  if (!draft || draft.appliedAt) throw new Error("Ask the Forecaster for a new estimate first.");
+  return applyChange(launchId, user, "Applied the Forecaster estimate", (l) => {
+    const before = l.spec.forecastUnitsPerStorePerDay;
+    l.spec.forecastUnitsPerStorePerDay = draft.unitsPerStorePerDay;
+    l.forecastDraft = { ...draft, appliedAt: nowIso(), appliedBy: user.id };
+    return `Forecast ${before} → ${draft.unitsPerStorePerDay} units per store per day (range ${draft.low}–${draft.high}).`;
+  }, {});
+}
+
+/** End of the monthly council: ideas not picked carry over to next month. Logged. */
+export function closeCouncilMonth(user: User): number {
+  const allowed = canCloseCouncil(user);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const d = db();
+  const month = councilMonthOf(nowIso());
+  const open = (d.ideas ?? []).filter((i) => isPickable(i) && i.councilMonth !== month);
+  for (const i of open) {
+    i.status = "carried_over";
+    i.councilMonth = month;
+  }
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: `Closed the ${month} Launch Council`,
+      details: open.length ? `Carried over to next month: ${open.map((i) => `${i.id} ${i.title}`).join("; ")}.` : "No ideas left to carry over.",
+    }),
+  );
+  scoutIdeas(d);
+  save(d);
+  return open.length;
+}
+
+/** The portfolio raises gaps into the inbox as prompts (each once). Runs with the timers. */
+function raisePortfolioPrompts(d: Db): boolean {
+  d.ideas = d.ideas ?? [];
+  const prompts = portfolioPrompts(d.launches, d.ideas, d.limits.quarter.menuSlots, todayIso());
+  for (const p of prompts) {
+    const idea: Idea = {
+      id: nextIdeaId(d.ideas),
+      title: p.title,
+      category: p.category,
+      kind: "portfolio_prompt",
+      source: "portfolio_gap",
+      evidence: p.evidence,
+      submittedBy: "system",
+      submittedAt: nowIso(),
+      status: "open",
+      promptKey: p.key,
+    };
+    d.ideas.push(idea);
+    d.audit.push(event({ actor: "system", action: "Portfolio prompt raised", ideaId: idea.id, details: `${p.title}. ${p.evidence}` }));
+  }
+  if (prompts.length) scoutIdeas(d);
+  return prompts.length > 0;
 }
 
 /** Demo helper: reload the sample launches. The audit log is append-only, so earlier entries are kept. */

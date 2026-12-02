@@ -5,7 +5,7 @@ import { DECISION_STYLE } from "@/components/MenuReviewCard";
 import { getCurrentUser } from "@/lib/session";
 import { portfolioMix, TARGET_MIX } from "@/lib/rules/mix";
 import { marginPct } from "@/lib/rules/cost";
-import { canCreateLaunch } from "@/lib/rules/permissions";
+import { canSubmitIdea } from "@/lib/rules/ideas";
 import { GATE_STATUS_LABEL, TIER_INFO } from "@/lib/labels";
 import { gateTitle, nextGate } from "@/lib/rules/gates";
 import { pct } from "@/lib/format";
@@ -30,9 +30,9 @@ export default async function PortfolioPage() {
           <h1 className="text-4xl leading-tight">Launch Portfolio</h1>
           <p className="mt-1 text-muted">Every product from idea to the menu, in one place.</p>
         </div>
-        {canCreateLaunch(user) && (
-          <Link href="/launches/new" className={buttonClass}>
-            New launch
+        {canSubmitIdea(user).ok && (
+          <Link href="/ideas/new" className={buttonClass}>
+            Submit an idea
           </Link>
         )}
       </div>

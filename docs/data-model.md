@@ -26,15 +26,26 @@ TypeScript types live in `lib/types.ts`. MVP storage: JSON / in-memory via `lib/
 | evidence | string | what the submitter saw |
 | submittedBy | string | userId, or 'system' for a portfolio prompt |
 | submittedAt | date | |
-| scoutCard | `{ whyNow, evidence: { text, source }[], provisionalTier: 1 \| 2 \| 3, salesRange: { low, high, unit }, marginRangePct: { low, high }, caseAgainst, cannibalisationRisk, rank, preparedBy: 'agent:scout', source: 'ai' \| 'template', generatedAt }?` | AI draft; every number carries its source ("POS – sample data", later "Zaki certified metric") |
+| category | Category? | missing for some portfolio prompts; the council sets it at the pick |
+| priceEgp | number? | the submitter's rough menu price; the council sets a working price at the pick if missing |
+| needs | `{ newEquipment?, newIngredient?, newCategory? }?` | what the submitter thinks it needs; Scout's provisional tier uses the real tier rules on these |
+| promptKey | string? | portfolio prompts only, so each is raised once |
+| scoutCard | `{ whyNow, evidence: { text, source }[], provisionalTier: 1 \| 2 \| 3, provisionalTierReasons, salesRange: { low, high, unit, source }, marginRangePct: { low, high, source }, caseAgainst: string[], cannibalisationRisk: { level, text, source }, score, rank, rankReasons, preparedBy: 'agent:scout', source: 'ai' \| 'template', generatedAt }?` | AI draft; every number carries its source ("POS – sample data", later "Zaki certified metric") |
 | status | 'open' \| 'picked' \| 'carried_over' | unpicked ideas carry over to the next monthly council |
 | councilMonth | string? | 'YYYY-MM' of the council that reviewed it |
-| pick | `{ ownerId, reason, decidedBy, at, budgetLeftEgp, freeMenuSlots }?` | the council's pick; a written reason is required |
+| pick | `{ ownerId, reason, decidedBy, role, at, budgetLeftEgp, freeMenuSlots }?` | the council's pick; a written reason is required |
 | launchId | string? | the Launch Record created from the pick (starts in Design) |
 
 Launch gets a required **ideaId** linking back to its picked idea (milestone 7). The only way to create a Launch Record is the council's pick of an idea at G0; the data layer refuses to create a launch without a picked idea, so hiding the button is not the only guard.
 
-**Migration note (milestone 7):** each sample launch (L-001 to L-007) gets a seed idea with `status: 'picked'`, `kind: 'submitted'`, a `pick` (owner = the launch's owner, reason "Sample data: picked before the Idea Inbox existed") and `launchId` set; the launch gets that `ideaId`. A saved `data/db.json` from before milestone 7 is upgraded on load the same way, and the upgrade is logged once.
+Launch also gets the milestone 7 agent drafts, each prepared by an agent and applied or approved by a person:
+- **formulatorDraft:** `{ ingredients, equipment, prepSeconds, costEgp, priceOptions: { label, priceEgp, marginPct, inBand }[], notes, source, preparedBy: 'agent:formulator', recordVersion, generatedAt, appliedAt?, appliedBy? }`. The Launch Owner applies it and chooses the price (or keeps today's).
+- **forecastDraft:** `{ unitsPerStorePerDay, low, high, comparables: { launchId, name, units, basis }[], adjustments: { label, pct }[], method, source, preparedBy: 'agent:forecaster', recordVersion, generatedAt, appliedAt?, appliedBy? }`.
+- **studioBrief:** `{ content, source: 'ai' | 'template', model?, preparedBy: 'agent:studio', marcomDraftNumber, recordVersion, draftNumber, generatedAt, status: 'draft' | 'approved' | 'changes_requested', decidedBy?, decidedAt?, note? }`. Marcom approves it.
+
+Audit events can carry an **ideaId** for Idea Inbox steps.
+
+**Migration note (milestone 7):** each sample launch (L-001 to L-007) gets a seed idea with `status: 'picked'`, `kind: 'submitted'`, a `pick` (owner = the launch's owner, reason "Sample data: picked before the Idea Inbox existed") and `launchId` set; the launch gets that `ideaId`. A saved `data/db.json` from before milestone 7 is upgraded on load the same way, and the upgrade is logged once. A sample launch that hadn't reached its bet decision (Fresh-baked Cookies) now starts in Design, since the pick is its bet decision. The sample file also seeds four open ideas for the inbox demo.
 
 ## Spec (embedded in Launch)
 description, ingredients: `{ name, isNew, supplier, supplierIsNew, qty, unit, unitCostEgp }[]`, equipment: `{ name, isNew }[]`, newCategory: boolean, newPartner: boolean, capexEgp: number, bomCostEgp (computed), proposedPriceEgp, standards: `{ attribute, target, tolerance, unit }[]` (e.g. weight 180 g ±5), shelfLifeHours, forecastUnitsPerStorePerDay.

@@ -5,6 +5,7 @@ import { ViewingAs } from "@/components/ViewingAs";
 import { getCurrentUser } from "@/lib/session";
 import { listUsers, runTimers } from "@/lib/data/store";
 import { ROLE_LABEL } from "@/lib/labels";
+import { AssistantPanel } from "@/components/AssistantPanel";
 
 export const metadata: Metadata = {
   title: "Launch Engine",
@@ -38,6 +39,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/" className="hidden text-sm font-semibold hover:underline sm:inline">
                 Portfolio
               </Link>
+              <Link href="/ideas" className="whitespace-nowrap text-sm font-semibold hover:underline">
+                Idea Inbox
+              </Link>
               <Link href="/rules" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Rules
               </Link>
@@ -54,7 +58,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <ViewingAs options={options} currentId={user.id} />
           </div>
         </header>
-        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8">{children}</div>
+        <div className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-8">{children}</div>
+        <AssistantPanel viewer={`${user.name} · ${ROLE_LABEL[user.role]}`} />
       </body>
     </html>
   );

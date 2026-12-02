@@ -107,8 +107,24 @@ describe("Gate 1 for Kretze Pretzels (Tier 2)", () => {
     expect(store.listAudit("L-002")[0].action).toMatch(/Edited/);
   });
 
+  it("milestone 7: Studio writes the image and video brief from the approved Marcom pack; only Marcom approves it", async () => {
+    await expect(store.generateStudioBrief("L-002", user("u-khadija"))).rejects.toThrow(/Marcom approves its pack first/);
+    store.decidePack("L-002", user("u-marcom"), "marcom", "approve", "");
+    await expect(store.generateStudioBrief("L-002", user("u-quality"))).rejects.toThrow(/Marcom or the Launch Owner/);
+    await store.generateStudioBrief("L-002", user("u-khadija"));
+    const b = store.getLaunch("L-002")!.studioBrief!;
+    expect(b).toMatchObject({ preparedBy: "agent:studio", source: "template", status: "draft", marcomDraftNumber: 2 });
+    expect(b.content).toContain("## Copy Overlay");
+    expect(store.listAudit("L-002")[0].actor).toBe("agent:studio");
+    expect(() => store.decideStudioBrief("L-002", user("u-khadija"), "approve", "")).toThrow(/Only Marcom/);
+    store.decideStudioBrief("L-002", user("u-marcom"), "approve", "");
+    expect(store.getLaunch("L-002")!.studioBrief!.status).toBe("approved");
+    expect(store.listAudit("L-002")[0]).toMatchObject({ actor: "user:u-marcom", action: "Approved the image and video brief" });
+  });
+
   it("spec T30: Gate 2 waits for IT to publish; then Ops Excellence takes it live", () => {
-    const approvers = { marcom: "u-marcom", training: "u-training", it_erp: "u-it", quality: "u-quality", supply: "u-supply" } as const;
+    // Marcom approved its pack in the Studio test above.
+    const approvers = { training: "u-training", it_erp: "u-it", quality: "u-quality", supply: "u-supply" } as const;
     for (const [team, id] of Object.entries(approvers)) store.decidePack("L-002", user(id), team as keyof typeof approvers, "approve", "");
     expect(() => store.proposeGate("L-002", user("u-khadija"), "G2")).toThrow(/Published/);
     expect(() => store.publishProduct("L-002", user("u-khadija"))).toThrow(/Only IT/);
@@ -255,28 +271,16 @@ describe("spec alignment (Must tests)", () => {
     expect(store.getLaunch("L-007")!.capacityCheck!.override).toBeFalsy();
   });
 
-  it("T1: a new launch starts in Find and bet; a Tier 1 owner commits it to Design alone", () => {
-    const l = store.createLaunch(user("u-shorouk"), {
-      name: "Hazelnut Latte",
-      category: "hot_beverage",
-      description: "Hazelnut syrup in our latte",
-      proposedPriceEgp: 120,
-      targetCustomer: "Regulars who like sweet coffee",
-    });
-    expect(l.stage).toBe("find");
-    expect(l.tier).toBe(1);
-    store.proposeGate(l.id, user("u-shorouk"), "G0");
-    expect(store.getLaunch(l.id)!.stage).toBe("design");
-    expect(store.getLaunch(l.id)!.gates!.G0.status).toBe("passed");
-  });
-
-  it("T1: a Tier 3 bet needs the council and the CEO", () => {
-    store.proposeGate("L-004", user("u-khadija"), "G0");
-    expect(store.getLaunch("L-004")!.stage).toBe("find");
-    for (const id of ["u-opex", "u-marcom", "u-quality"]) store.decideGate("L-004", user(id), "G0", "approve", "");
-    expect(store.getLaunch("L-004")!.stage).toBe("find");
-    store.decideGate("L-004", user("u-ceo"), "G0", "approve", "");
+  it("T1: every sample launch comes from a picked idea; the one before its bet decision starts in Design", () => {
+    for (const l of store.listLaunches()) {
+      const idea = store.getIdea(l.ideaId);
+      expect(idea?.status).toBe("picked");
+      expect(idea?.launchId).toBe(l.id);
+    }
     expect(store.getLaunch("L-004")!.stage).toBe("design");
+    expect(store.getLaunch("L-004")!.gates!.G0.status).toBe("passed");
+    // There is no other way to create a launch: the store has no createLaunch.
+    expect("createLaunch" in store).toBe(false);
   });
 
   it("T28: the Admin assigns roles but never edits launch data", () => {
@@ -383,6 +387,141 @@ describe("Should tests", () => {
     expect(store.listAudit().find((e) => e.action === "Changed a rule")?.details).toMatch(/90 → 130 seconds/);
     store.updateRule(user("u-quality"), "complaintsBaselinePer1000", 2);
     expect(store.getReadout("L-001").conditions[4].detail).toMatch(/against (2|\d)/);
+  });
+});
+
+describe("Milestone 7: Idea Inbox, Scout and the council pick", () => {
+  beforeAll(() => store.resetToSample(user("u-ceo")));
+  const byTitle = (t: string) => store.listIdeas().find((i) => i.title.startsWith(t))!;
+
+  it("anyone submits an idea (not the Admin); Scout writes a card with sources and ranks the inbox", () => {
+    expect(() => store.submitIdea(user("u-admin"), { title: "Admin idea", source: "store_staff", evidence: "Something I saw" })).toThrow(/Admin/);
+    expect(() => store.submitIdea(user("u-training"), { title: "Hi", source: "store_staff", evidence: "Something I saw" })).toThrow(/one line/);
+    const idea = store.submitIdea(user("u-training"), {
+      title: "Hazelnut Latte",
+      category: "hot_beverage",
+      source: "store_staff",
+      evidence: "Guests in Heliopolis ask for hazelnut every morning",
+      priceEgp: 120,
+    });
+    const card = store.getIdea(idea.id)!.scoutCard!;
+    expect(card.preparedBy).toBe("agent:scout");
+    expect(card.source).toBe("template"); // no API key in tests
+    expect(card.salesRange.source).toMatch(/sample data/);
+    expect(card.caseAgainst.length).toBeGreaterThan(0);
+    expect(card.cannibalisationRisk.level).toBe("high"); // other lattes are already on the books
+    const ranks = store.listIdeas().filter((i) => i.scoutCard && i.status !== "picked").map((i) => i.scoutCard!.rank).sort((a, b) => a - b);
+    expect(ranks).toEqual(ranks.map((_, i) => i + 1));
+    expect(store.listAudit().some((e) => e.ideaId === idea.id && e.actor === "agent:scout")).toBe(true);
+  });
+
+  it("only a council seat or the CEO picks; never the submitter; a written reason and a Launch Owner are required", () => {
+    const pistachio = byTitle("Pistachio Latte"); // submitted by Marcom
+    const ok = { ownerId: "u-shorouk", reason: "Strong customer demand before winter" };
+    expect(() => store.pickIdea(user("u-shorouk"), pistachio.id, ok)).toThrow(/Launch Council/);
+    expect(() => store.pickIdea(user("u-finance"), pistachio.id, ok)).toThrow(/Launch Council/);
+    expect(() => store.pickIdea(user("u-marcom"), pistachio.id, ok)).toThrow(/submitted this idea/);
+    expect(() => store.pickIdea(user("u-opex"), pistachio.id, { ...ok, reason: "yes" })).toThrow(/reason/);
+    expect(() => store.pickIdea(user("u-opex"), pistachio.id, { ...ok, ownerId: "u-quality" })).toThrow(/Launch Owner/);
+  });
+
+  it("the pick creates the launch in Design, linked to its idea, as its Gate 0, with the budget and slots logged", () => {
+    const pistachio = byTitle("Pistachio Latte");
+    const before = store.listLaunches().length;
+    const l = store.pickIdea(user("u-opex"), pistachio.id, { ownerId: "u-shorouk", reason: "Strong customer demand before winter" });
+    expect(store.listLaunches()).toHaveLength(before + 1);
+    expect(l.stage).toBe("design");
+    expect(l.ideaId).toBe(pistachio.id);
+    expect(l.ownerId).toBe("u-shorouk");
+    expect(l.gates!.G0).toMatchObject({ status: "passed", proposalReason: "Strong customer demand before winter" });
+    const idea = store.getIdea(pistachio.id)!;
+    expect(idea).toMatchObject({ status: "picked", launchId: l.id });
+    expect(idea.pick!.budgetLeftEgp).toBeGreaterThan(0);
+    expect(store.listAudit(l.id).map((e) => e.action)).toEqual(expect.arrayContaining(["Gate 0 passed: council pick", "Set tier 1"]));
+    expect(store.listAudit(l.id).find((e) => e.action === "Gate 0 passed: council pick")?.reason).toBe("Strong customer demand before winter");
+    expect(() => store.pickIdea(user("u-quality"), pistachio.id, { ownerId: "u-khadija", reason: "Pick it a second time" })).toThrow(/already been picked/);
+  });
+
+  it("a provisional Tier 3 bet needs the CEO to record the pick", () => {
+    const lemonade = byTitle("Iced mint lemonade"); // needs new equipment
+    expect(lemonade.scoutCard!.provisionalTier).toBe(3);
+    const pick = { ownerId: "u-khadija", reason: "Lunch gap in cold drinks across areas 1 and 2" };
+    expect(() => store.pickIdea(user("u-quality"), lemonade.id, pick)).toThrow(/CEO/);
+    const l = store.pickIdea(user("u-ceo"), lemonade.id, pick);
+    expect(l.tier).toBe(3); // the Tiering agent agrees from the record: new equipment
+  });
+
+  it("Formulator drafts a recipe and three prices; only the owner applies it and chooses the price", () => {
+    const l = store.getLaunch(byTitle("Pistachio Latte").launchId!)!;
+    expect(() => store.askFormulator(l.id, user("u-marcom"))).toThrow(/Launch Owner/);
+    store.askFormulator(l.id, user("u-shorouk"));
+    const draft = store.getLaunch(l.id)!.formulatorDraft!;
+    expect(store.listAudit(l.id)[0]).toMatchObject({ actor: "agent:formulator", action: "Drafted the recipe and price options" });
+    expect(draft.priceOptions).toHaveLength(3);
+    expect(draft.priceOptions[0].priceEgp).toBeLessThanOrEqual(draft.priceOptions[2].priceEgp);
+    expect(draft.ingredients.some((i) => i.name === "Espresso")).toBe(true);
+    // The agent doesn't touch the record: the price stays until the owner chooses one.
+    expect(store.getLaunch(l.id)!.spec.proposedPriceEgp).toBe(135);
+    expect(() => store.applyFormulation(l.id, user("u-shorouk"), 7)).toThrow(/three price options/);
+    store.applyFormulation(l.id, user("u-shorouk"), 0);
+    const after = store.getLaunch(l.id)!;
+    expect(after.spec.proposedPriceEgp).toBe(draft.priceOptions[0].priceEgp);
+    expect(after.spec.ingredients).toHaveLength(draft.ingredients.length);
+    expect(store.listAudit(l.id).find((e) => e.action === "Applied the Formulator draft")?.actor).toBe("user:u-shorouk");
+    expect(() => store.applyFormulation(l.id, user("u-shorouk"), 1)).toThrow(/new draft/);
+  });
+
+  it("Forecaster shows its comparables and range; the owner applies it; nothing changes after Spec lock", () => {
+    const l = store.getLaunch(byTitle("Pistachio Latte").launchId!)!;
+    store.askForecaster(l.id, user("u-shorouk"));
+    const fc = store.getLaunch(l.id)!.forecastDraft!;
+    expect(fc.comparables.length).toBeGreaterThan(0);
+    expect(fc.comparables.every((c) => c.launchId !== l.id)).toBe(true);
+    expect(fc.low).toBeLessThan(fc.unitsPerStorePerDay);
+    expect(fc.high).toBeGreaterThan(fc.unitsPerStorePerDay);
+    expect(fc.source).toMatch(/sample data/);
+    store.applyForecast(l.id, user("u-shorouk"));
+    expect(store.getLaunch(l.id)!.spec.forecastUnitsPerStorePerDay).toBe(fc.unitsPerStorePerDay);
+    // L-001 is past Spec lock: the Design agents can't run or change it.
+    expect(() => store.askForecaster("L-001", user("u-shorouk"))).toThrow(/locked/);
+  });
+
+  it("the assistant answers from the records (labelled not AI), logs every question, and never changes a record", async () => {
+    const before = JSON.stringify(store.listLaunches());
+    const blocked = await store.askAssistant(user("u-khadija"), "Why is L-002 blocked?");
+    expect(blocked).toMatchObject({ intent: "blocked", kind: "rules" });
+    expect(blocked.text).toContain("Kretze Pretzels");
+    expect(blocked.sources.join()).toMatch(/L-002/);
+    // From a launch page, "this launch" means that page's launch.
+    const here = await store.askAssistant(user("u-khadija"), "What's missing for this launch?", "L-004");
+    expect(here.text).toContain("L-004");
+    const waiting = await store.askAssistant(user("u-quality"), "What's waiting for me today?");
+    expect(waiting).toMatchObject({ intent: "waiting", kind: "rules" });
+    expect(waiting.text).toMatch(/Idea Inbox: \d+ idea/);
+    const admin = await store.askAssistant(user("u-admin"), "What's waiting for me?");
+    expect(admin.text).toMatch(/users and roles only/);
+    const other = await store.askAssistant(user("u-ceo"), "Which pilots are running in area 1?");
+    expect(other.kind).toBe("not_connected");
+    expect(other.text).toMatch(/AI not connected/);
+    expect(JSON.stringify(store.listLaunches())).toBe(before);
+    const log = store.listAudit().filter((e) => e.actor === "agent:assistant");
+    expect(log.length).toBeGreaterThanOrEqual(5);
+    expect(log[0].details).toMatch(/Asked by Shazly/);
+    expect(log.find((e) => e.details.includes("Why is L-002 blocked?"))?.launchId).toBe("L-002");
+  });
+
+  it("closing the month's council carries unpicked ideas over; the portfolio raises each prompt once", () => {
+    const open = store.listIdeas().filter((i) => i.status === "open").length;
+    expect(store.closeCouncilMonth(user("u-marcom"))).toBe(open);
+    expect(store.listIdeas().filter((i) => i.status === "open")).toHaveLength(0);
+    expect(() => store.closeCouncilMonth(user("u-shorouk"))).toThrow(/Launch Council/);
+    store.runTimers();
+    const prompts = store.listIdeas().filter((i) => i.kind === "portfolio_prompt");
+    store.runTimers();
+    expect(store.listIdeas().filter((i) => i.kind === "portfolio_prompt")).toHaveLength(prompts.length);
+    // A Tier 3 bet was picked this quarter, so that prompt isn't raised.
+    expect(prompts.some((p) => p.promptKey?.startsWith("no-tier3"))).toBe(false);
+    for (const p of prompts) expect(p.submittedBy).toBe("system");
   });
 });
 

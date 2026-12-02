@@ -1,5 +1,17 @@
 # Changelog
 
+## Milestone 7: Idea Inbox, early-stage agents and the assistant (2026-12-02)
+
+- **Idea Inbox (`/ideas`):** anyone except the Admin submits an idea with its source, evidence, a rough price and what it might need. "New launch" is now "Submit an idea", and the old form redirects there. The inbox shows the quarter's budget left, free menu slots and the council month.
+- **All launches come through the inbox:** the only way to create a launch is the council's pick. The data layer has no other create path, and `Launch.ideaId` is required. A pick needs a council seat or the CEO (the CEO alone for a provisional Tier 3), never the submitter. It also needs a Launch Owner as owner and a written reason, and is refused when the budget is used up. It records the budget left and free slots, creates the launch in Design with Gate 0 passed, and is logged on both. Closing the month's council carries unpicked ideas over.
+- **Portfolio prompts:** raised once each when no Tier 3 bet has been picked this quarter, a menu slot is free, or a review decided FIX or KILL.
+- **Scout agent:** a card per idea (why now, evidence with sources, provisional tier using the real tier rules, rough sales and margin ranges, case against with cannibalisation) and a ranking with reasons. It never picks. Logged as `agent:scout`.
+- **Formulator and Forecaster (Design):** a draft recipe, cost and three price options, and a demand estimate from comparables with the method and range shown. Only the Launch Owner asks for them and applies them before Spec lock; the owner chooses the price. Finance, tiering and capacity re-check as usual.
+- **Studio agent (Prepare):** image and video brief written from the approved Marcom pack. Only Marcom approves it, and it goes out of date if the Marcom pack changes.
+- **Ask the Launch Engine:** a chat panel on every page. "Why is this launch blocked?" and "What's waiting for me today?" are answered from the records (labelled not AI, with sources). Other questions go to Claude, or show "AI not connected" when there's no key. Every question and answer is logged as `agent:assistant`; it never changes a record.
+- **Data:** each sample launch gets a picked seed idea; Fresh-baked Cookies now starts in Design, since the pick is its bet decision. Four open sample ideas seed the inbox. Saved data is upgraded on load, logged once.
+- 144 tests passing (19 new). Type check and build clean. Checked in the browser: submit, pick (Halloumi wrap → L-011 in Design), Formulator and Forecaster applied, assistant answers on a phone-width screen, no sideways scroll at 375 px. Demo data restored afterwards. The Studio card was covered by tests, not clicked through in the browser.
+
 ## Review fixes (2026-12-02)
 
 An independent review of the Should-gaps and open-items commits found these, and each is fixed with a test:

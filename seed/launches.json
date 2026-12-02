@@ -35,6 +35,48 @@
     { "id": "u-ceo", "name": "Shazly", "role": "ceo" },
     { "id": "u-admin", "name": "System Admin", "role": "admin" }
   ],
+  "_ideas_note": "Sample ideas waiting in the Idea Inbox. I-001 to I-007 are the sample launches' own picked ideas, created on load.",
+  "ideas": [
+    {
+      "id": "I-101",
+      "title": "Pistachio Latte for winter",
+      "category": "hot_beverage",
+      "source": "customer_feedback",
+      "evidence": "Talabat reviews and the app ask for pistachio drinks; 40+ mentions in October. Pistachio paste is already used in a dessert.",
+      "submittedBy": "u-marcom",
+      "priceEgp": 135
+    },
+    {
+      "id": "I-102",
+      "title": "Ramadan dates and tahini cookie",
+      "category": "bakery",
+      "source": "seasonal_calendar",
+      "evidence": "Ramadan starts mid-February; last year's date items sold out in the first week in area 1.",
+      "submittedBy": "u-shorouk",
+      "priceEgp": 45,
+      "needs": { "newIngredient": true }
+    },
+    {
+      "id": "I-103",
+      "title": "Iced mint lemonade on tap",
+      "category": "cold_beverage",
+      "source": "store_staff",
+      "evidence": "Baristas in Maadi and Zamalek say guests ask for it at lunch.",
+      "submittedBy": "u-opex",
+      "priceEgp": 85,
+      "needs": { "newEquipment": true }
+    },
+    {
+      "id": "I-104",
+      "title": "Halloumi breakfast wrap",
+      "category": "food",
+      "source": "competitor",
+      "evidence": "Two competitors in New Cairo added breakfast wraps this autumn; our breakfast sales before 10am are flat.",
+      "submittedBy": "u-khadija",
+      "priceEgp": 145,
+      "needs": { "newIngredient": true }
+    }
+  ],
   "launches": [
     {
       "id": "L-001",
@@ -138,7 +180,7 @@
       "name": "Fresh-baked Cookies",
       "category": "bakery",
       "ownerId": "u-khadija",
-      "stage": "find",
+      "stage": "design",
       "spec": {
         "description": "Chocolate chunk cookie baked fresh in store in a new countertop oven.",
         "ingredients": [
