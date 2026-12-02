@@ -1,0 +1,145 @@
+{
+  "_note": "Sample data for the demo. Prices and costs are illustrative, not real Cilantro figures.",
+  "limits": {
+    "hot_beverage": { "minMarginPct": 70, "priceBandMinEgp": 75, "priceBandMaxEgp": 160 },
+    "cold_beverage": { "minMarginPct": 68, "priceBandMinEgp": 85, "priceBandMaxEgp": 175 },
+    "food": { "minMarginPct": 60, "priceBandMinEgp": 90, "priceBandMaxEgp": 220 },
+    "bakery": { "minMarginPct": 62, "priceBandMinEgp": 45, "priceBandMaxEgp": 120 },
+    "dessert": { "minMarginPct": 62, "priceBandMinEgp": 70, "priceBandMaxEgp": 160 },
+    "quarter": { "launchBudgetEgp": 1500000, "menuSlots": 6, "maxLivePilotsPerArea": 2 }
+  },
+  "stores": [
+    { "id": "S01", "name": "Zamalek", "area": 1 },
+    { "id": "S02", "name": "Maadi", "area": 1 },
+    { "id": "S03", "name": "Heliopolis", "area": 2 },
+    { "id": "S04", "name": "Nasr City", "area": 2 },
+    { "id": "S05", "name": "New Cairo", "area": 3 },
+    { "id": "S06", "name": "Fifth Settlement", "area": 3 },
+    { "id": "S07", "name": "Sheikh Zayed", "area": 4 },
+    { "id": "S08", "name": "6th of October", "area": 4 },
+    { "id": "S09", "name": "Alexandria Smouha", "area": 5 },
+    { "id": "S10", "name": "Alexandria Gleem", "area": 5 }
+  ],
+  "users": [
+    { "id": "u-shorouk", "name": "Shorouk", "role": "launch_owner" },
+    { "id": "u-khadija", "name": "Khadija", "role": "launch_owner" },
+    { "id": "u-opex", "name": "Ops Excellence Lead", "role": "ops_excellence" },
+    { "id": "u-marcom", "name": "Marcom Lead", "role": "marcom" },
+    { "id": "u-quality", "name": "Quality Lead", "role": "quality" },
+    { "id": "u-finance", "name": "Finance Lead", "role": "finance" },
+    { "id": "u-supply", "name": "Supply Chain Lead", "role": "supply" },
+    { "id": "u-training", "name": "Training Lead", "role": "training" },
+    { "id": "u-it", "name": "ERP Lead", "role": "it_erp" },
+    { "id": "u-exp", "name": "Experiment Lead", "role": "experiment_lead" },
+    { "id": "u-ceo", "name": "Shazly", "role": "ceo" }
+  ],
+  "launches": [
+    {
+      "id": "L-001",
+      "name": "Spice White Mocha",
+      "category": "hot_beverage",
+      "ownerId": "u-shorouk",
+      "stage": "pilot",
+      "spec": {
+        "description": "Seasonal white mocha with warm spice blend.",
+        "ingredients": [
+          { "name": "Espresso", "isNew": false, "supplier": "Existing roaster", "supplierIsNew": false, "qty": 18, "unit": "g", "unitCostEgp": 0.45 },
+          { "name": "White chocolate sauce", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 30, "unit": "ml", "unitCostEgp": 0.2 },
+          { "name": "Spice syrup", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 15, "unit": "ml", "unitCostEgp": 0.18 },
+          { "name": "Milk", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 250, "unit": "ml", "unitCostEgp": 0.04 }
+        ],
+        "equipment": [{ "name": "Espresso machine", "isNew": false }, { "name": "Steam wand", "isNew": false }],
+        "newCategory": false, "newPartner": false, "capexEgp": 0,
+        "proposedPriceEgp": 120,
+        "standards": [
+          { "attribute": "Serving temperature", "target": 68, "tolerance": 3, "unit": "°C" },
+          { "attribute": "Cup volume", "target": 350, "tolerance": 10, "unit": "ml" }
+        ],
+        "shelfLifeHours": 0,
+        "forecastUnitsPerStorePerDay": 25
+      },
+      "pilotDesign": {
+        "testStoreIds": ["S01", "S03"], "controlStoreIds": ["S02", "S04"],
+        "startDate": "2026-11-15", "durationDays": 14,
+        "thresholds": [
+          { "metric": "attachment_pct", "operator": ">=", "value": 3 },
+          { "metric": "uplift_vs_control_pct", "operator": ">=", "value": 2 }
+        ],
+        "stopRule": "Complaints above 5 per 1,000 units for 3 days in a row"
+      }
+    },
+    {
+      "id": "L-002",
+      "name": "Kretze Pretzels",
+      "category": "bakery",
+      "ownerId": "u-khadija",
+      "stage": "design",
+      "spec": {
+        "description": "Soft-baked pretzel with sea salt; new supplier for pretzel dough.",
+        "ingredients": [
+          { "name": "Frozen pretzel dough", "isNew": true, "supplier": "Kretze Bakery", "supplierIsNew": true, "qty": 1, "unit": "pc", "unitCostEgp": 18 },
+          { "name": "Sea salt", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 2, "unit": "g", "unitCostEgp": 0.05 },
+          { "name": "Butter", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 8, "unit": "g", "unitCostEgp": 0.4 }
+        ],
+        "equipment": [{ "name": "Oven", "isNew": false }],
+        "newCategory": false, "newPartner": false, "capexEgp": 0,
+        "proposedPriceEgp": 70,
+        "standards": [
+          { "attribute": "Weight", "target": 120, "tolerance": 5, "unit": "g" },
+          { "attribute": "Bake time", "target": 6, "tolerance": 0.5, "unit": "min" }
+        ],
+        "shelfLifeHours": 8,
+        "forecastUnitsPerStorePerDay": 18
+      }
+    },
+    {
+      "id": "L-003",
+      "name": "Cheesecake Range",
+      "category": "dessert",
+      "ownerId": "u-shorouk",
+      "stage": "design",
+      "spec": {
+        "description": "Three cheesecake slices (classic, lotus, berry); needs a new display chiller.",
+        "ingredients": [
+          { "name": "Cheesecake slice (supplier)", "isNew": true, "supplier": "Partner patisserie", "supplierIsNew": true, "qty": 1, "unit": "slice", "unitCostEgp": 52 }
+        ],
+        "equipment": [{ "name": "Display chiller", "isNew": true }],
+        "newCategory": true, "newPartner": true, "capexEgp": 450000,
+        "proposedPriceEgp": 145,
+        "standards": [
+          { "attribute": "Slice weight", "target": 140, "tolerance": 5, "unit": "g" },
+          { "attribute": "Holding temperature", "target": 4, "tolerance": 1, "unit": "°C" }
+        ],
+        "shelfLifeHours": 72,
+        "forecastUnitsPerStorePerDay": 12
+      }
+    },
+    {
+      "id": "L-004",
+      "name": "Fresh-baked Cookies",
+      "category": "bakery",
+      "ownerId": "u-khadija",
+      "stage": "design",
+      "spec": {
+        "description": "Chocolate chunk cookie baked in store; low price, thin margin.",
+        "ingredients": [
+          { "name": "Cookie dough (existing)", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 1, "unit": "pc", "unitCostEgp": 22 }
+        ],
+        "equipment": [{ "name": "Oven", "isNew": false }],
+        "newCategory": false, "newPartner": false, "capexEgp": 0,
+        "proposedPriceEgp": 50,
+        "standards": [
+          { "attribute": "Weight", "target": 90, "tolerance": 5, "unit": "g" }
+        ],
+        "shelfLifeHours": 12,
+        "forecastUnitsPerStorePerDay": 30
+      }
+    }
+  ],
+  "_expected": {
+    "L-001": "Tier 1, Finance PASS (cost 26.8 EGP vs 120 → 77.7% margin)",
+    "L-002": "Tier 2 (new ingredient + new supplier), Finance PASS (cost 21.3 EGP vs 70 → 69.6%)",
+    "L-003": "Tier 3 (new equipment, new category, partner, capex), Finance PASS (cost 52 EGP vs 145 → 64.1%) but CEO needed",
+    "L-004": "Tier 1, Finance BLOCK (margin 56% < 62%) – demo of Finance-only override"
+  }
+}

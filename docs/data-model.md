@@ -1,0 +1,53 @@
+# Data model
+
+TypeScript types live in `lib/types.ts`. MVP storage: JSON / in-memory via `lib/data/`. Later: Supabase tables with the same shape and row-level security.
+
+## Launch
+| Field | Type | Notes |
+|---|---|---|
+| id | string | |
+| name | string | e.g. "Spice White Mocha" |
+| category | 'hot_beverage' \| 'cold_beverage' \| 'food' \| 'bakery' \| 'dessert' | |
+| ownerId | string | Launch Owner |
+| stage | 'find' \| 'design' \| 'prepare' \| 'pilot' \| 'rollout' \| 'sustain' \| 'stopped' | |
+| tier | 1 \| 2 \| 3 | computed |
+| tierReasons | string[] | computed |
+| version | number | increments on every change |
+| lockedAt | date? | set at G1; thresholds frozen after |
+| createdAt, updatedAt | date | |
+
+## Spec (embedded in Launch)
+description, ingredients: `{ name, isNew, supplier, supplierIsNew, qty, unit, unitCostEgp }[]`, equipment: `{ name, isNew }[]`, newCategory: boolean, newPartner: boolean, capexEgp: number, bomCostEgp (computed), proposedPriceEgp, standards: `{ attribute, target, tolerance, unit }[]` (e.g. weight 180 g ±5), shelfLifeHours, forecastUnitsPerStorePerDay.
+
+## PilotDesign (embedded; frozen at G1)
+testStoreIds, controlStoreIds, startDate, durationDays (default 14), thresholds: `{ metric: 'uplift_vs_control_pct' | 'attachment_pct' | 'units_per_store_day' | 'complaints_per_1000', operator: '>=' | '<=', value }[]`, stopRule (text + metric).
+
+## Limits (set by Finance)
+per category: minMarginPct, priceBandMinEgp, priceBandMaxEgp. Quarterly: launchBudgetEgp, menuSlots, maxLivePilotsPerArea.
+
+## Gate
+launchId, gate: 'G1' | 'G2' | 'G3' | 'G4', status: 'open' | 'passed' | 'failed' | 'waiting_exception', decision?: 'scale' | 'iterate' | 'stop' | 'keep' | 'fix' | 'kill', decidedAt, recordVersion.
+
+## Approval
+id, launchId, gate or packId, role, userId, decision: 'approve' | 'object' | 'veto', reason, recordVersion, at. Rule: `userId !== preparedBy` of the item.
+
+## AgentCheck
+launchId, agent: 'finance' | 'tiering' | 'portfolio', result: 'pass' | 'block' | 'flag', reasons, numbers, at, override?: `{ userId, role, reason, at }`.
+
+## TeamPack
+id, launchId, team: 'marcom' | 'training' | 'it_erp' | 'quality' | 'supply', content (markdown), preparedBy ('agent:brief' or userId), source: 'ai' | 'template', status: 'draft' | 'approved' | 'changes_requested', approvedBy, recordVersion.
+
+## PilotDay
+launchId, day, storeId, isControl, units, revenueEgp, transactions, attachedTransactions, complaints.
+
+## Readout / Memo
+launchId, generatedAt, metrics vs thresholds, recommendation, caseAgainst, rolloutPlan, sources, source: 'ai' | 'template'.
+
+## Store
+id, name, area (1–5).
+
+## User (simulated)
+id, name, role: 'launch_owner' | 'ops_excellence' | 'marcom' | 'quality' | 'finance' | 'supply' | 'training' | 'it_erp' | 'experiment_lead' | 'ceo'.
+
+## AuditEvent
+id, at, actor ('user:<id>' | 'agent:<name>'), action, launchId, recordVersion, details, reason?. Append-only.
