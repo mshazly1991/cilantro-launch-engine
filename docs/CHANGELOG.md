@@ -1,5 +1,10 @@
 # Changelog
 
+## Milestone 9: Share (2026-12-02)
+
+- README rewritten: status, run steps, optional Claude key, checks, a 12-step demo walkthrough by role, and how to host a shared demo. It also explains why a serverless host can't keep changes until the Supabase data layer lands.
+- Not published anywhere yet: the hosting choice is open.
+
 ## Milestone 8: Rollout agents (2026-12-02)
 
 - **Setup agent (Level 2, act after approval):** prepares ERP, POS, app and Talabat changes as a change list. A named IT person approves it, then the agent applies it (simulated), and both steps are logged.
