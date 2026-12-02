@@ -112,6 +112,38 @@ export interface FinanceCheck {
   override?: FinanceOverride;
 }
 
+export type GateId = "G1" | "G2" | "G3" | "G4";
+
+export type GateStatus = "not_started" | "in_review" | "passed" | "vetoed" | "waiting_exception";
+
+export type GateProposal = "scale" | "iterate" | "stop";
+
+export interface Approval {
+  id: string;
+  round: number;
+  userId: string;
+  role: Role;
+  decision: "approve" | "veto";
+  reason: string;
+  recordVersion: number;
+  at: string;
+  /** Only the CEO, and never for a Quality or CEO veto. */
+  overruledBy?: { userId: string; reason: string; at: string };
+}
+
+export interface GateState {
+  gate: GateId;
+  status: GateStatus;
+  /** Each submission starts a new round; only this round's approvals count. */
+  round: number;
+  proposedBy?: string;
+  proposedAt?: string;
+  proposal?: GateProposal;
+  proposalReason?: string;
+  approvals: Approval[];
+  decidedAt?: string;
+}
+
 export interface Launch {
   id: string;
   name: string;
@@ -123,6 +155,7 @@ export interface Launch {
   tier: Tier;
   tierReasons: string[];
   financeCheck?: FinanceCheck;
+  gates?: Record<GateId, GateState>;
   version: number;
   lockedAt?: string;
   createdAt: string;

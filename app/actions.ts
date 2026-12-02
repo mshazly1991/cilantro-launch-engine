@@ -5,13 +5,19 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   createLaunch,
+  decideGate,
   getLaunch,
   getUser,
+  listStores,
   mutateLaunch,
   overrideFinance,
+  overruleVeto,
+  proposeGate,
   resetToSample,
   updateCategoryLimits,
+  updatePilotDesign,
 } from "@/lib/data/store";
+import type { GateId, GateProposal, ThresholdMetric } from "@/lib/types";
 import { getCurrentUser, VIEW_AS_COOKIE } from "@/lib/session";
 import { canCreateLaunch, canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/permissions";
 import { egp } from "@/lib/format";
@@ -186,6 +192,103 @@ export async function updateLimitsAction(category: Category, formData: FormData)
   if (priceBandMaxEgp < priceBandMinEgp) throw new Error("Highest price must be at least the lowest price.");
   updateCategoryLimits(user, category, { minMarginPct, priceBandMinEgp, priceBandMaxEgp });
   revalidatePath("/", "layout");
+}
+
+// ---------- gates (permissions are enforced inside the data store) ----------
+
+const GATE_IDS: GateId[] = ["G1", "G2", "G3", "G4"];
+const PROPOSALS: GateProposal[] = ["scale", "iterate", "stop"];
+
+function gateId(g: string): GateId {
+  if (!GATE_IDS.includes(g as GateId)) throw new Error("Unknown gate.");
+  return g as GateId;
+}
+
+export async function proposeGateAction(launchId: string, gate: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const p = formData.get("proposal");
+  const proposal = p ? (String(p) as GateProposal) : undefined;
+  if (proposal && !PROPOSALS.includes(proposal)) throw new Error("Unknown proposal.");
+  proposeGate(launchId, user, gateId(gate), proposal, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function decideGateAction(launchId: string, gate: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const decision = String(formData.get("decision"));
+  if (decision !== "approve" && decision !== "veto") throw new Error("Choose approve or veto.");
+  decideGate(launchId, user, gateId(gate), decision, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+export async function overruleVetoAction(launchId: string, gate: string, approvalId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  overruleVeto(launchId, user, gateId(gate), approvalId, String(formData.get("reason") ?? "").slice(0, 500));
+  done(launchId);
+}
+
+// ---------- pilot design ----------
+
+const METRICS: ThresholdMetric[] = ["uplift_vs_control_pct", "attachment_pct", "units_per_store_day", "complaints_per_1000"];
+
+const lockReason = (formData: FormData) => String(formData.get("lockReason") ?? "").slice(0, 500) || undefined;
+
+export async function savePilotSetup(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const valid = new Set(listStores().map((s) => s.id));
+  const test = formData.getAll("test").map(String).filter((s) => valid.has(s));
+  const control = formData.getAll("control").map(String).filter((s) => valid.has(s));
+  const duration = num(formData.get("duration"), "Duration", { min: 1 });
+  const stopRule = String(formData.get("stopRule") ?? "").trim().slice(0, 300);
+  updatePilotDesign(
+    launchId,
+    user,
+    "Updated pilot design",
+    (pd) => {
+      pd.testStoreIds = test;
+      pd.controlStoreIds = control;
+      pd.durationDays = duration;
+      pd.stopRule = stopRule;
+      return `Test ${test.join(", ") || "none"}; control ${control.join(", ") || "none"}; ${duration} days`;
+    },
+    lockReason(formData),
+  );
+  done(launchId);
+}
+
+export async function addThreshold(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  const metric = String(formData.get("metric")) as ThresholdMetric;
+  if (!METRICS.includes(metric)) throw new Error("Pick a metric.");
+  const operator = formData.get("operator") === "<=" ? "<=" : ">=";
+  const value = num(formData.get("value"), "Value", { min: -1000 });
+  updatePilotDesign(
+    launchId,
+    user,
+    "Added pass threshold",
+    (pd) => {
+      pd.thresholds.push({ metric, operator, value });
+      return `${metric} ${operator} ${value}`;
+    },
+    lockReason(formData),
+  );
+  done(launchId);
+}
+
+export async function removeThreshold(launchId: string, index: number, formData: FormData) {
+  const user = await getCurrentUser();
+  updatePilotDesign(
+    launchId,
+    user,
+    "Removed pass threshold",
+    (pd) => {
+      const [t] = pd.thresholds.splice(index, 1);
+      if (!t) throw new Error("Threshold not found.");
+      return `${t.metric} ${t.operator} ${t.value}`;
+    },
+    lockReason(formData),
+  );
+  done(launchId);
 }
 
 export async function resetDemoData() {

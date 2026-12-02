@@ -21,6 +21,23 @@
 
 Any red item at a gate → the launch waits and an exception goes to the CEO.
 
+### Seats per gate and tier (as built, `lib/rules/gates.ts`)
+
+| Gate | Tier 1 | Tier 2 | Tier 3 |
+|---|---|---|---|
+| G1 Spec lock | Quality | Ops Excellence, Marcom, Quality | + CEO |
+| G2 Go-live | Ops Excellence | Ops Excellence | Ops Excellence, CEO |
+| G3 Scale / Iterate / Stop | Ops Excellence, Quality | Ops Excellence, Marcom, Quality | + CEO |
+| G4 Keep / Fix / Kill | Monthly portfolio review (milestone 6) | | |
+
+How a gate runs:
+- The Launch Owner submits once the automatic checks pass. The owner and the submitter can never approve (maker ≠ checker).
+- Each seat approves or vetoes in writing; a veto needs a reason. Each submission is a new round; only this round's decisions count.
+- **Quality veto**: absolute; nobody can overrule it. **CEO veto**: final. **Ops Excellence / Marcom veto**: escalates to the CEO, who can overrule with a reason.
+- Any change to the record while Gate 1 is open restarts the review.
+- G1 pass → record and pilot targets lock, stage moves to Prepare. After lock only the CEO can change pilot targets, with a logged reason.
+- G2 pass → pilot goes live. G3 → Scale (rollout), Iterate (back to Design, record unlocked, gates reset) or Stop.
+
 ## Risk tiers (computed, never chosen)
 
 | Tier | Rule | Target mix | Who decides gates | Time to pilot |

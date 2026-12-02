@@ -1,0 +1,258 @@
+/**
+ * Gate rules: who sits at each gate, what is checked automatically, and who may decide.
+ * Pure functions; the data store calls these and enforces them on every write.
+ */
+import type {
+  Approval,
+  GateId,
+  GateState,
+  GateStatus,
+  Launch,
+  PilotDesign,
+  Role,
+  Store,
+  Tier,
+  User,
+} from "@/lib/types";
+import { financeStatus } from "@/lib/agents/finance";
+import { bomCostEgp } from "@/lib/rules/cost";
+
+export const GATES: GateId[] = ["G1", "G2", "G3", "G4"];
+
+export const GATE_NAME: Record<GateId, string> = {
+  G1: "Spec lock",
+  G2: "Go-live",
+  G3: "Scale, iterate or stop",
+  G4: "Keep, fix or kill",
+};
+
+const COUNCIL: Role[] = ["ops_excellence", "marcom", "quality"];
+
+/** Seats that must approve. The Launch Owner proposes and never approves. */
+export function requiredSeats(gate: GateId, tier: Tier): Role[] {
+  switch (gate) {
+    case "G1":
+      return tier === 1 ? ["quality"] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
+    case "G2":
+      return tier === 3 ? ["ops_excellence", "ceo"] : ["ops_excellence"];
+    case "G3":
+      return tier === 1 ? ["ops_excellence", "quality"] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
+    case "G4":
+      return []; // Day-30/90 portfolio review: milestone 6
+  }
+}
+
+/** Quality's food-safety veto is absolute; the CEO's veto is final. Others escalate to the CEO. */
+export const FINAL_VETO_ROLES: Role[] = ["quality", "ceo"];
+
+export const VETO_MEANING: Partial<Record<Role, string>> = {
+  quality: "Food safety: absolute, cannot be overruled",
+  ops_excellence: "Store capacity and complexity",
+  marcom: "Brand",
+  ceo: "Final",
+};
+
+export function emptyGates(): Record<GateId, GateState> {
+  return {
+    G1: { gate: "G1", status: "not_started", round: 0, approvals: [] },
+    G2: { gate: "G2", status: "not_started", round: 0, approvals: [] },
+    G3: { gate: "G3", status: "not_started", round: 0, approvals: [] },
+    G4: { gate: "G4", status: "not_started", round: 0, approvals: [] },
+  };
+}
+
+export interface CheckItem {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface GateContext {
+  others: Launch[];
+  stores: Store[];
+  maxLivePilotsPerArea: number;
+}
+
+export function pilotDesignProblems(pd: PilotDesign | undefined): string[] {
+  if (!pd) return ["No pilot design yet"];
+  const p: string[] = [];
+  if (pd.testStoreIds.length === 0) p.push("no test stores");
+  if (pd.controlStoreIds.length === 0) p.push("no control stores");
+  if (pd.testStoreIds.some((s) => pd.controlStoreIds.includes(s))) p.push("a store is both test and control");
+  if (pd.thresholds.length === 0) p.push("no pass thresholds");
+  if (!pd.stopRule.trim()) p.push("no stop rule");
+  if (!(pd.durationDays > 0)) p.push("no duration");
+  return p;
+}
+
+function pilotStores(l: Launch): string[] {
+  return l.pilotDesign ? [...l.pilotDesign.testStoreIds, ...l.pilotDesign.controlStoreIds] : [];
+}
+
+export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): CheckItem[] {
+  const spec = launch.spec;
+  if (gate === "G1") {
+    const fin = financeStatus(launch.financeCheck);
+    const problems = pilotDesignProblems(launch.pilotDesign);
+    return [
+      {
+        label: "Recipe is costed",
+        ok: spec.ingredients.length > 0 && bomCostEgp(spec) > 0,
+        detail: spec.ingredients.length > 0 ? `${spec.ingredients.length} ingredients` : "No ingredients yet",
+      },
+      {
+        label: "Measurable standards set",
+        ok: spec.standards.length > 0,
+        detail: spec.standards.length > 0 ? `${spec.standards.length} standards` : "Quality needs at least one",
+      },
+      {
+        label: "Finance agent",
+        ok: fin === "pass" || fin === "overridden",
+        detail: fin === "pass" ? "Passes" : fin === "overridden" ? "Blocked, overridden by Finance" : "Blocked",
+      },
+      {
+        label: "Demand forecast",
+        ok: spec.forecastUnitsPerStorePerDay > 0,
+        detail: spec.forecastUnitsPerStorePerDay > 0 ? `${spec.forecastUnitsPerStorePerDay} units per store per day` : "Missing",
+      },
+      {
+        label: "Pilot design complete",
+        ok: problems.length === 0,
+        detail: problems.length === 0 ? "Test and control stores, thresholds and stop rule set" : problems.join(", "),
+      },
+    ];
+  }
+
+  if (gate === "G2") {
+    const mine = launch.pilotDesign?.testStoreIds ?? [];
+    const mineAll = pilotStores(launch);
+    const live = ctx.others.filter((o) => o.stage === "pilot");
+    const clashes = live.filter((o) => pilotStores(o).some((s) => mineAll.includes(s)));
+    const areaOf = (id: string) => ctx.stores.find((s) => s.id === id)?.area;
+    const myAreas = [...new Set(mine.map(areaOf).filter((a): a is number => a !== undefined))];
+    const overCap = myAreas.filter((area) => {
+      const running = live.filter((o) => (o.pilotDesign?.testStoreIds ?? []).some((s) => areaOf(s) === area)).length;
+      return running + 1 > ctx.maxLivePilotsPerArea;
+    });
+    return [
+      { label: "Spec locked at Gate 1", ok: Boolean(launch.lockedAt), detail: launch.lockedAt ? "Locked" : "Not locked" },
+      {
+        label: "No overlapping pilot",
+        ok: clashes.length === 0,
+        detail: clashes.length === 0 ? "No other live pilot uses these stores" : `Shares stores with ${clashes.map((c) => c.name).join(", ")}`,
+      },
+      {
+        label: "Pilot capacity per area",
+        ok: overCap.length === 0,
+        detail:
+          overCap.length === 0
+            ? `Within ${ctx.maxLivePilotsPerArea} live pilots per area`
+            : `Area ${overCap.join(", ")} already at ${ctx.maxLivePilotsPerArea} live pilots`,
+      },
+    ];
+  }
+
+  if (gate === "G3") {
+    return [
+      { label: "Pilot is running", ok: launch.stage === "pilot", detail: launch.stage === "pilot" ? "Live" : "Not live" },
+    ];
+  }
+
+  return [];
+}
+
+/** The gate this launch is working towards now, if any. */
+export function nextGate(launch: Launch): GateId | undefined {
+  switch (launch.stage) {
+    case "find":
+    case "design":
+      return "G1";
+    case "prepare":
+      return "G2";
+    case "pilot":
+      return "G3";
+    case "rollout":
+    case "sustain":
+      return "G4";
+    default:
+      return undefined;
+  }
+}
+
+export function roundApprovals(state: GateState): Approval[] {
+  return state.approvals.filter((a) => a.round === state.round);
+}
+
+export type SeatStatus = "approved" | "vetoed" | "overruled" | "pending";
+
+export function seatStatus(state: GateState, role: Role): { status: SeatStatus; approval?: Approval } {
+  const a = roundApprovals(state).find((x) => x.role === role);
+  if (!a) return { status: "pending" };
+  if (a.decision === "approve") return { status: "approved", approval: a };
+  return { status: a.overruledBy ? "overruled" : "vetoed", approval: a };
+}
+
+/** An overruled veto counts as cleared for that seat. */
+export function evaluateGate(state: GateState, seats: Role[], checksOk: boolean): GateStatus {
+  if (state.status === "not_started" || state.status === "passed") return state.status;
+  const live = roundApprovals(state).filter((a) => !a.overruledBy);
+  if (live.some((a) => a.decision === "veto" && FINAL_VETO_ROLES.includes(a.role))) return "vetoed";
+  if (live.some((a) => a.decision === "veto")) return "waiting_exception";
+  const allClear = seats.every((r) => {
+    const s = seatStatus(state, r).status;
+    return s === "approved" || s === "overruled";
+  });
+  return allClear && checksOk ? "passed" : "in_review";
+}
+
+export interface Allowed {
+  ok: boolean;
+  why?: string;
+}
+
+export function canPropose(user: User, launch: Launch, gate: GateId, ctx: GateContext): Allowed {
+  if (user.role !== "launch_owner") return { ok: false, why: "Only a Launch Owner submits a gate." };
+  if (gate === "G4") return { ok: false, why: "The Day-30/90 review arrives in milestone 6." };
+  if (nextGate(launch) !== gate) return { ok: false, why: "This launch isn't at this gate." };
+  const state = launch.gates?.[gate];
+  if (state && (state.status === "in_review" || state.status === "waiting_exception" || state.status === "passed")) {
+    return { ok: false, why: "Already under review or passed." };
+  }
+  const failing = gateChecks(gate, launch, ctx).filter((c) => !c.ok);
+  if (failing.length > 0) return { ok: false, why: `Fix first: ${failing.map((c) => c.label).join(", ")}.` };
+  return { ok: true };
+}
+
+export function canDecide(user: User, launch: Launch, gate: GateId): Allowed {
+  const state = launch.gates?.[gate];
+  if (!state || (state.status !== "in_review" && state.status !== "waiting_exception")) {
+    return { ok: false, why: "This gate isn't open for decisions." };
+  }
+  if (!requiredSeats(gate, launch.tier).includes(user.role)) return { ok: false, why: "You don't sit at this gate." };
+  // Integrity rule 1: maker ≠ checker.
+  if (user.id === launch.ownerId || user.id === state.proposedBy) {
+    return { ok: false, why: "You prepared this, so you can't approve it (maker ≠ checker)." };
+  }
+  if (roundApprovals(state).some((a) => a.userId === user.id || a.role === user.role)) {
+    return { ok: false, why: "Your seat has already decided in this round." };
+  }
+  return { ok: true };
+}
+
+export function canOverrule(user: User, approval: Approval): Allowed {
+  if (user.role !== "ceo") return { ok: false, why: "Only the CEO resolves exceptions." };
+  if (approval.decision !== "veto") return { ok: false, why: "Nothing to overrule." };
+  if (approval.overruledBy) return { ok: false, why: "Already overruled." };
+  if (approval.role === "quality") return { ok: false, why: "Quality's food-safety veto is absolute. Nobody can overrule it." };
+  if (FINAL_VETO_ROLES.includes(approval.role)) return { ok: false, why: "This veto is final." };
+  return { ok: true };
+}
+
+/**
+ * Integrity rule 2: pilot targets, stores and stop rule freeze at Gate 1.
+ * Before lock: Launch Owner or Experiment Lead. After lock: CEO only, with a logged reason.
+ */
+export function pilotDesignAccess(user: User, launch: Launch): "edit" | "edit_with_reason" | "none" {
+  if (!launch.lockedAt) return user.role === "launch_owner" || user.role === "experiment_lead" ? "edit" : "none";
+  return user.role === "ceo" ? "edit_with_reason" : "none";
+}

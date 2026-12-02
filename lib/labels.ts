@@ -1,4 +1,19 @@
-import type { Category, Role, Stage, Tier } from "@/lib/types";
+import type { Category, GateStatus, Role, Stage, ThresholdMetric, Tier } from "@/lib/types";
+
+export const METRIC_LABEL: Record<ThresholdMetric, string> = {
+  uplift_vs_control_pct: "Sales uplift vs control stores (%)",
+  attachment_pct: "Attachment rate (%)",
+  units_per_store_day: "Units per store per day",
+  complaints_per_1000: "Complaints per 1,000 units",
+};
+
+export const GATE_STATUS_LABEL: Record<GateStatus, string> = {
+  not_started: "Not submitted",
+  in_review: "In review",
+  passed: "Passed",
+  vetoed: "Stopped by veto",
+  waiting_exception: "With the CEO",
+};
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   hot_beverage: "Hot drink",

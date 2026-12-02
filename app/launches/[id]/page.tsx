@@ -18,6 +18,9 @@ import { TIER_INFO } from "@/lib/labels";
 import { dateTime, egp, pct } from "@/lib/format";
 import { buttonClass, Card, CardTitle, CategoryChip, ghostButtonClass, Source, StageChip } from "@/components/ui";
 import { FinanceCard } from "@/components/FinanceCard";
+import { GatesPanel } from "@/components/GatesPanel";
+import { PilotDesignCard } from "@/components/PilotDesignCard";
+import { getGateContext, listStores } from "@/lib/data/store";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -49,6 +52,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
   const inBand = priceWithinBand(spec, band);
   const info = TIER_INFO[launch.tier];
   const events = listAudit(launch.id).slice(0, 10);
+  const ctx = getGateContext(launch.id);
+  const stores = listStores();
 
   return (
     <main className="space-y-6">
@@ -67,10 +72,12 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         </div>
         {!editable && (
           <p className="mt-3 text-sm text-muted">
-            Read only. {launch.lockedAt ? "The record is locked at Spec lock." : "Only a Launch Owner edits the Launch Record."}
+            Read only. {launch.lockedAt ? "The record was locked at Gate 1 · Spec lock." : "Only a Launch Owner edits the Launch Record."}
           </p>
         )}
       </div>
+
+      <GatesPanel launch={launch} user={user} ctx={ctx} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
@@ -246,6 +253,8 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
               </ul>
             )}
           </Card>
+
+          <PilotDesignCard launch={launch} user={user} stores={stores} />
         </div>
 
         <aside className="min-w-0 space-y-6">
