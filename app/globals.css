@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+/* Cilantro design tokens (source: Cilantro design system tokens.json) */
+@theme {
+  --color-cream: #fff6df;
+  --color-butter: #ffefc5;
+  --color-sun: #ffcd00;
+  --color-coffee: #7e4015;
+  --color-teal: #214040;
+  --color-muted: #8a5a37;
+  --color-hairline: #e7d6be;
+  --color-maroon: #852e2c;
+  --color-orange: #bf5627;
+  --color-sand: #edc7a2;
+  --color-salmon: #ffbe9f;
+  --color-peach: #f3cfb2;
+  --color-food: #009845;
+  --color-cold: #00a7e1;
+
+  --font-display: "Recoleta", Georgia, "Times New Roman", serif;
+  --font-sans: "Montserrat", Arial, sans-serif;
+
+  --shadow-card: 0 1px 2px rgba(126, 64, 21, 0.06), 0 8px 24px -12px rgba(126, 64, 21, 0.18);
+  --shadow-card-hover: 0 16px 36px -20px rgba(126, 64, 21, 0.55);
+  --shadow-glow: 0 14px 36px -14px rgba(255, 205, 0, 0.95);
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--color-coffee);
+  font-family: var(--font-sans);
+  background-color: var(--color-cream);
+  background-image:
+    radial-gradient(circle at 0% 0%, rgba(255, 205, 0, 0.18), transparent 32rem),
+    radial-gradient(circle at 100% 0%, rgba(255, 239, 197, 0.9), transparent 28rem);
+  background-repeat: no-repeat;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  border: 1px solid var(--color-hairline);
+  background: #fff;
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  color: var(--color-coffee);
+  font: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

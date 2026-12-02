@@ -1,0 +1,121 @@
+# Changelog
+
+## Review fixes (2026-12-02)
+
+An independent review of the Should-gaps and open-items commits found these, and each is fixed with a test:
+- **Finance override and budget:** an override now covers only the checks that were failing when Finance granted it. If the budget runs out afterwards, the override lapses and Finance has to decide again (integrity rule 8). Overrides granted before the budget check existed never cover a budget block.
+- **Budget spend:** a launch's spend is now recorded when it passes Gate 1, with its date, and logged as "Launch budget spent". Before, the system guessed spend from lock dates, so sample launches already on the menu counted as this quarter's spend. After an Iterate, capex isn't counted twice, but the new pilot's stock is. A new quarter re-checks open launches automatically.
+- **Demo clocks:** only the Experiment Lead can fast-forward the 24-hour and 48-hour timers. The CEO decides deadlocks, so can't also skip the wait that creates one. The log keeps the original times. The same now applies to the pilot clock and the on-menu clock: the CEO sits at Gates 3 and 4 for Tier 3, so can't rush the day those decisions open.
+- **Confirmations of lowered agents:** a confirmation now covers the agent's result as well as the record version. If Finance changes limits and the tier or Finance result moves, the confirmation lapses. A confirmation also re-checks gates that are waiting for the CEO.
+- **Cairo dates:** "today", the store-notice count, quarters and spot-check months now follow the Cairo calendar, not UTC.
+- Left as is: overwriting an approved pack while Gate 2 is in review keeps the gate waiting until that team approves again. It's the intended effect, and the gate recovers on its own.
+- 125 tests passing. Type check and build clean.
+
+## Open items closed (2026-12-02)
+
+- **Tier 2 24-hour window:** if any seat still hasn't decided 24 hours after a Tier 2 council submission, the written round automatically becomes a council meeting. It's logged, the seats and the owner are told, and the 48-hour deadlock clock to the CEO starts. Gate 1 shows "Written approval due by …", and there's a logged demo button to let the 24 hours pass.
+- **Launch budget:** the Finance agent now checks launch cost (capex plus pilot stock) against what's left of Finance's quarterly budget. Launches that passed Gate 1 this quarter count as spent. When a launch locks or Finance changes the budget, unlocked launches are checked again. Only Finance overrides a budget block, and the override lapses if the cost changes. The Rules page now says the Finance agent checks it.
+- **Autonomy enforced:** once the spot-check lowers the Tiering, Finance, Ops capacity or Pilot Analyst agent below Level 3, the gate needs a person from the owning team to confirm that agent's result. New "Agent Results to Confirm" card on the launch page. Each confirmation is logged and lapses when the record changes.
+- Tests: the spot-check test moved to the end of its file, because it lowers a random agent and spot-checks survive a reset. 120 tests passing (6 new). Type check and build clean. Checked in the browser on Kretze Pretzels: a lowered tiering agent blocks Gate 1 until Quality confirms, then submit, then the 24-hour window turns into a meeting. Also checked the budget line on Cheesecake Range, and there's no sideways scroll on a phone. Demo data restored afterwards.
+
+## Spec alignment – Should tests (2026-12-02)
+
+- **T32 objection → meeting:** any seat in a written council round can object with a reason. The gate shows "Council meeting called (30 minutes)" and the other seats and the owner are notified (logged).
+- **T33 deadlock → CEO:** 48 hours after the objection with no decision, the gate goes to the CEO ("With the CEO"). The CEO approves (clears the council seats; Quality's sign-off still needed) or sends it back. A logged demo button lets the Experiment Lead or CEO pass the 48 hours.
+- **T38 reminders:** the Pilot Analyst reminds the Launch Owner 3, 2 and 1 days before the pilot ends, once each, logged and shown on the readout.
+- **T15:** re-running the Brief agent over an approved pack needs a confirm tick; the team's approval resets and the overwrite is logged.
+- **Store notice:** Gate 2 needs 5 working days (Sunday to Thursday) after Gate 1, unless the Launch Owner marks it Urgent with a reason. New Store Notice card.
+- **Taste and customer tests (W7, W8):** recorded by the Launch Owner in Design; Gate 1 needs a Good taste result and a customer score. Iterate clears both.
+- **Control stores (W9):** the Pilot Analyst suggests matched control stores; "Use these control stores" applies them, logged.
+- **Rules page** (replaces Limits): every rule with its owner; only the owner edits it, every change logged. Quality owns the complaints baseline used by the Scale rule; Supply Chain owns stock cover used in the rollout plan; IT owns the notice period.
+- **Monthly spot-check page:** Finance and Quality mark sampled agent outputs Correct or Error. An error lowers that agent's autonomy level by one (shown, logged). Limiting what a lowered agent does on its own comes in milestone 8.
+- Timed jobs (deadlock, reminders) run on each page load.
+- 114 tests passing (17 new). Type check and production build clean. In the browser: objection → meeting → 48 hours → CEO approve → Quality approve on Kretze Pretzels; Store Notice; Rules page as Ops Excellence; spot-check as Finance; no sideways scroll on a phone.
+- Still open: the Tier 2 24-hour written-approval window is not enforced; a lowered autonomy level is recorded but not yet enforced (milestone 8); the quarterly launch budget is not checked automatically.
+
+## Spec alignment – Must tests (2026-12-02)
+
+Checked against "Agentic Workflow Spec & Test Script" and closed the Must gaps:
+
+- **T1 Find and bet:** new launches start in Find and bet; a bet decision (G0) commits them to Design. Tier 1 owner commits alone; Tier 2 the council; Tier 3 adds the CEO. Checks: idea written, target customer named.
+- **T2/T7 Finance:** margin is now on the price without 14% VAT. Limits follow the spec (beverages 65%, 60–220 EGP; food 50%; snacks 45%). Premium Latte test case added (L-007).
+- **T11 Ops capacity agent:** checks prep time (limit 90 s) and new equipment; blocks Spec lock; only Ops Excellence can override, and the override lapses if prep or equipment changes.
+- **T14:** each team can edit its own pack draft; the edit is logged.
+- **T17:** a "Stop rule hit" status on the readout; Ops Excellence confirms the early stop with a reason.
+- **T19:** the Scale rule is computed by code from five conditions (units ≥ 95% of target, attachment, test beats control, margin floor, complaints ≤ baseline). The memo adds Risks and the conditions.
+- **T26:** every audit entry stores the actor's role. The log is append-only, also across demo resets.
+- **T28:** Admin role and Users page. The Admin assigns roles and is refused on launch data in the data layer.
+- **T30:** IT publishes the product (POS, app, Talabat) before Go-live; stores are notified at Go-live, Scale, Stop and Kill.
+- **T34:** Stop or Kill creates close-out tasks for IT (1 day) and Supply Chain (3 days).
+- **T35:** Iterate keeps the pilot targets, control stores and stop rule locked; only the CEO can change them, with a reason.
+- **T36:** Gate 3 Tier 1 is Ops Excellence only; Gate 4 is the council (+ CEO for Tier 3). Finance is not a seat. A FIX is re-checked 30 days later.
+- Sample data updated (cookie in Find and bet with a new oven, Cheesecake as food, muffin fixed at Day 30 and 60). Reset demo data to load it.
+- 97 tests passing (20 new). Type check and production build clean. Checked the bet decision, Premium Latte blocks and the Users page in the browser.
+- **Still open (Should tests):** objection → meeting (T32), 48-hour deadlock escalation (T33), reminders (T38), the 5-working-day notice before Go-live, taste and customer test steps, control-store suggestions, a Quality rules page and the spot-check.
+
+## Milestone 6 – Day-90 keep/fix/kill (2026-12-02)
+
+- Portfolio agent (`lib/rules/portfolio.ts`): at Day 30 and Day 90 after rollout it scores a product on the menu (sales vs forecast, attachment, repeat buyers, complaints, margin, net range growth after cannibalisation) and proposes KEEP, FIX or KILL with the case against. Every measure shows its source ("POS – simulated sample data", later Zaki certified metrics).
+- Gate 4 is live: the Launch Owner proposes keep/fix/kill (may differ from the agent, with a reason); Ops Excellence, Finance and the CEO decide. KILL → "Taken off the menu"; KEEP or FIX at Day 30 reopens Gate 4 for Day 90; FIX at Day 90 schedules another review 30 days later. Each decision is stored with the agent's proposal and logged.
+- One in, one out: the quarter has 3 menu slots. A Scale at Gate 3 is refused while they are all used; killing a product frees one.
+- Portfolio page: "New items on the menu X of 3 slots" with a warning when full, and "Day N on the menu · agent proposes KILL" on live products.
+- Launch page: new Keep, Fix or Kill card (measures table, proposal, case against, past reviews, logged demo clock for the Experiment Lead or CEO).
+- Sample data: Cardamom Latte (Day 33, proposes KEEP) and Date and Walnut Muffin (Day 96, proposes KILL). Reset demo data to load them.
+- 14 new tests (77 total). Type check and production build clean. Walked the muffin through Gate 4 to KILL in the browser; the slot count dropped from 2 to 1 of 3.
+
+## Milestone 5 – Pilot readout and Gate 3 memo (2026-12-02)
+
+- Pilot Readout agent (`lib/rules/pilot.ts`): daily test-vs-control data, simulated deterministically per launch and labelled "POS – simulated sample data". Measures units per store per day, attachment rate, uplift vs control (net growth across the whole category range, so cannibalisation counts) and complaints per 1,000 units.
+- Results are judged against the thresholds locked at Gate 1. The stop rule written in words at Gate 1 is read and checked day by day (e.g. "Complaints above 5 per 1,000 units for 3 days in a row"); if the agent can't read a rule, it says so.
+- Recommendation rule: SCALE only if every bar is met; STOP if the stop rule fired or a bar is missed by more than half; otherwise ITERATE.
+- Decision memo (`lib/agents/readout.ts`): result vs locked thresholds, recommendation, **the case against** (always present), a rollout and stock plan (areas 1 → 5) or what to change, and data sources. Claude writes it when a key is set; the memo is rejected and the template used if Claude drops the case against or changes the recommendation. Logged as `agent:readout`.
+- Gate 3 checks: pilot running, at least day 7 (early call) or complete, and a current memo with the case against. The Launch Owner may propose against the agent's recommendation, with a reason; the council decides. Stop → stopped, Scale → rollout, Iterate → back to Design (memo and packs cleared).
+- Pilot Readout card: threshold tiles with Met/Missed, stop-rule status, two charts (units per store vs target; range sales test vs control), each with a table view. A logged demo control lets the Experiment Lead or CEO move the pilot clock forward.
+- Shared Claude helper (`lib/agents/claude.ts`) used by the Brief and Readout agents.
+- 10 new tests (63 total). Type check and production build clean. Walked Spice White Mocha through readout, memo and Gate 3 to Rollout in the browser; the Stop path is covered by data-layer tests.
+- Not yet: Day-30/90 keep/fix/kill (milestone 6).
+
+## Milestone 4 – Brief agent and team packs (2026-12-02)
+
+- Brief agent (`lib/agents/brief.ts`): after Spec lock, drafts one pack per team from the locked record: Marcom (story, English and Arabic menu copy, image brief), Training (build steps, standards, crew script), IT and ERP (coding sheet, which stores to turn on), Quality (inspection checklist, new suppliers to audit), Supply Chain (first pilot order = recipe × forecast × pilot stores × days + 10%).
+- With `ANTHROPIC_API_KEY` set, Claude writes each pack (model from `ANTHROPIC_MODEL`, default `claude-opus-5-5`, with server-side refusal fallback). Without a key, or on any error, the agent uses a labelled template draft. The key stays on the server. See `.env.example`.
+- Pack rules (`lib/rules/packs.ts`): only a Launch Owner asks for packs; only that team approves its own pack (the agent and the owner never do); asking for changes needs a note, which goes to the agent for the next draft; a record change makes packs out of date.
+- Gate 2 check "Team packs approved": Go-live can't be submitted until all 5 are approved against the current record.
+- Team Packs card on the launch page: progress, "AI draft" tag on every pack, approve / ask for changes / redraft. Every draft and decision is logged (`agent:brief` for drafts).
+- 10 new tests (53 total). Type check and production build clean. Walked Kretze Pretzels through Gate 1, packs (including a changes round) and Gate 2 to a live pilot in the browser.
+- Not yet: pilot readout and Scale memo (milestone 5), Day-30/90 review (milestone 6).
+
+## Milestone 3 – Gates, council, vetoes, threshold lock (2026-12-02)
+
+- Gate engine (`lib/rules/gates.ts`): seats per gate and tier, automatic checks, rounds, approve/veto in writing.
+- Gate 1 checks: recipe costed, standards set, Finance agent pass/override, forecast, complete pilot design. Gate 2 checks: spec locked, no overlapping pilot, pilot cap per area. Gate 3: pilot running plus the Launch Owner's written Scale/Iterate/Stop proposal.
+- Maker ≠ checker: the Launch Owner and the submitter can never approve; only seated roles decide, once per round.
+- Vetoes: Quality's is absolute, the CEO's is final, Ops Excellence and Marcom vetoes escalate to the CEO, who can overrule with a reason.
+- Gate 1 pass locks the record and pilot targets; data layer refuses edits after lock. Only the CEO can change locked pilot targets, with a logged reason.
+- A record change while Gate 1 is open restarts the review.
+- Pilot design card (test and control stores, thresholds, stop rule, duration), gates panel with tracker, portfolio "Next gate" line, error page for refused actions.
+- Sample data: Kretze Pretzels and Fresh-baked Cookies now have pilot designs; Spice White Mocha starts with Gates 1 and 2 passed.
+- 21 new tests (43 total), including data-layer tests that bypass the UI. Type check and production build clean.
+- Not yet: team packs at Gate 2 (milestone 4), pilot readout and memo at Gate 3 (milestone 5), Gate 4 (milestone 6).
+
+## Milestone 2 – Finance agent (2026-12-02)
+
+- Finance agent (`lib/agents/finance.ts`): checks recipe costed, gross margin vs category minimum, price within band. PASS or BLOCK, with the numbers. Runs on every change and logs as `agent:finance` when its result changes.
+- Override: only a Finance person, with a written reason (10+ characters), enforced in the server action. Logged with the reason.
+- An override covers one specific block: if the price or margin changes, it lapses automatically and the agent re-decides (logged).
+- Finance Limits page: Finance edits minimum margin and price band per category; every launch in that category is re-tiered and re-checked. Others see it read-only.
+- Portfolio: Finance status chip on every launch and a "Finance blocks" count.
+- Existing local data is upgraded automatically (checks run once on first load).
+- 9 new tests (22 total). Type check and production build clean.
+
+## Milestone 1 – Scaffold, Launch Record, tiering (2026-12-02)
+
+- Next.js 15 + TypeScript + Tailwind 4 app with Cilantro design tokens.
+- Portfolio view: 60/30/10 risk mix vs target with warnings, launch cards (tier, category, stage, margin, owner).
+- Launch Record: product basics, ingredients (new/existing, new supplier), equipment, scope flags, standards, cost and margin.
+- Tiering agent (`lib/rules/tier.ts`): tier computed on every save, with reasons; tier changes logged as `agent:tiering`.
+- Audit log: every edit logged with actor, record version and details; reset demo data button.
+- "Viewing as" role switcher; only a Launch Owner can edit an unlocked record (enforced in server actions).
+- Data in `data/db.json` (local, git-ignored), seeded from `seed/launches.json`.
+- 13 unit tests (tiering, cost, mix, permissions). Type check and production build clean.
+- Not yet: Finance agent (milestone 2), gates and council (milestone 3).

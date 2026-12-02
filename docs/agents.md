@@ -12,10 +12,16 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 
 ### Finance agent (rule-based) – checker with automatic block
 - **Input:** BOM cost, proposed price, category margin band and price band (set by Finance), launch budget remaining.
-- **Checks:** gross margin % ≥ band minimum; price within band; pilot cost within budget.
+- **Checks:** gross margin % ≥ band minimum; price within band; launch cost (capex + pilot stock) within what is left of the quarter's budget.
 - **Output:** PASS or BLOCK with the reasons and numbers (EGP).
 - **Override:** only a user with role Finance, with a written reason; logged.
 - **Never:** sets the final price.
+
+### Ops capacity agent (rule-based) – checker with automatic block
+- **Input:** extra prep time at the station (seconds) and the equipment list.
+- **Checks:** prep time given and ≤ the quarter limit (90 s); no new equipment.
+- **Output:** PASS or BLOCK with the reasons. A block stops Spec lock.
+- **Override:** only Ops Excellence, with a written reason; logged. It lapses if prep time or equipment changes.
 
 ### Brief agent (LLM) – Level 1, draft
 - **Input:** the locked Launch Record.
@@ -31,12 +37,70 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 ### Pilot Readout agent – Level 3 for daily readout, Level 1 for the memo
 - **Input:** daily sales for test and control stores (simulated in MVP), complaints, audit scores, locked thresholds.
 - **Daily readout:** uplift vs control, attachment rate, progress vs target, stop-rule status.
-- **Scale memo (LLM):** result vs locked thresholds, recommendation (SCALE / ITERATE / STOP), **the strongest case against**, rollout and stock plan, data sources.
+- **Status:** On track, At risk, or Stop rule hit. On Stop rule hit, Ops Excellence confirms the early stop.
+- **Reminders:** tells the Launch Owner 3, 2 and 1 days before the pilot ends (logged as `agent:readout`).
+- **Control stores (Level 1, suggest only):** matched controls for the chosen test stores; a person applies them.
+- **Recommendation (computed by code, not the LLM):** SCALE only when units ≥ 95% of target, attachment ≥ target, test beats control, margin ≥ the Finance floor and complaints ≤ baseline; STOP if the stop rule fired; otherwise ITERATE.
+- **Scale memo (LLM):** result vs locked thresholds, the five conditions, recommendation, **the strongest case against**, risks, rollout and stock plan (60 days' cover), data sources.
 - **Never:** decides. The council decides at G3.
 
 ### Portfolio agent (rule-based, MVP-light) – Level 1
 - At Day 30 / Day 90: scores product vs targets; flags KEEP / FIX / KILL proposal; applies one-in-one-out warning.
+- As built (`lib/rules/portfolio.ts`): six measures, each pass / watch / fail with its source: sales vs forecast (fail under 70%), attachment, repeat buyers (fail under 15%), complaints per 1,000 (fail over 5), gross margin vs the Finance minimum, and net range growth after cannibalisation (fail below 0).
+- KILL if sales fail and either net growth or repeat fails, or 3+ measures fail. FIX on any fail or 2+ on watch. Otherwise KEEP. Always lists the case against.
+- **Never:** decides. The council (Ops Excellence, Marcom, Quality; plus the CEO for Tier 3) decides at G4.
 
-## Later agents
+### Autonomy after the spot-check
+- An error found in the monthly spot-check lowers the agent one level. When the Tiering, Finance, Ops capacity or Pilot Analyst agent is below Level 3, its result on a launch counts at the gate only after a person confirms it: Quality (tier), Finance (Finance check), Ops Excellence (capacity), the Experiment Lead (readout). Each confirmation is logged and lapses when the record version (or pilot day) changes.
 
-Scout (opportunity ranking), Formulator (spec/BOM drafting), Forecaster, Studio (images, videos), Setup (ERP/app config, Level 2), Guardian (photo checks, complaints, stock-outs), Station copilot.
+## Next agents (milestones 7 and 8)
+
+Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the audit log as `agent:<name>`, output tagged "AI draft", every number shows its source, and no agent approves its own work or decides go-live, scale or kill. Each runs on sample data now and has a data adapter so it can switch to the real system later without UI changes.
+
+### Scout agent (Find stage, works from the Idea Inbox) – Level 1, draft only · milestone 7
+- **Input:** the ideas in the Idea Inbox (submitted by anyone, or raised as portfolio prompts; see `docs/workflow-and-gates.md`, Stage 1), and sample sales trends by category ("POS – sample data", later "Zaki certified metric").
+- **Output:** one card per idea, tagged "AI draft":
+  - the idea and why now;
+  - the evidence, each item with its source;
+  - a provisional tier (the Tiering agent sets the real tier once the record exists);
+  - a rough sales range and margin range;
+  - the case against, including cannibalisation risk.
+- **Ranks** the cards, with the reasons behind each rank.
+- **Never:** picks the bets. The monthly Launch Council does.
+
+### Formulator agent (Design stage) – Level 1 · milestone 7
+- **Input:** the idea, existing ingredients and equipment, category limits.
+- **Output:** draft spec, BOM, cost per unit and 3 price options with the margin of each. The Launch Owner edits and saves; the tiering and Finance agents then check the record as usual.
+- **Never:** sets the final price.
+
+### Forecaster agent (Design stage) – Level 1 · milestone 7
+- **Input:** sales of comparable products (sample data, later Zaki).
+- **Output:** units per store per day, with the method shown: which comparables, which adjustments, and a range.
+- **Never:** changes a forecast after Spec lock.
+
+### Studio agent (Prepare stage) – Level 1 · milestone 7
+- **Input:** the locked record and the approved Marcom pack.
+- **Output:** image and video briefs (shot list, framing, copy overlay). Making the images needs an image tool later.
+- **Never:** publishes anything customer-facing; Marcom approves.
+
+### Launch Engine assistant ("Ask the Launch Engine", every page) – Level 1, read and explain · milestone 7
+- **Input:** the Launch Records, gates and the audit log, limited to what the current "Viewing as" role can see.
+- **Output:** plain-language answers to questions such as: why is this launch blocked, what's waiting for me today, which pilots are running in an area, what changed this week, what does this gate still need. Every answer shows its sources (which records, gates or log entries). It can point to the right button, and can draft text such as a veto reason or a change note, which the person edits and submits themselves.
+- **Logged:** every question and answer goes in the audit log as `agent:assistant`.
+- **Runs:** on the server only, so the API key never reaches the browser. Without `ANTHROPIC_API_KEY` the panel shows "AI not connected" instead of guessing.
+- **Never:** approves, vetoes, overrides, edits a record or moves a gate, and never answers beyond the viewer's role.
+
+### Setup agent (Prepare and Rollout) – Level 2, act after approval · milestone 8
+- **Input:** the approved IT/ERP pack and the rollout plan.
+- **Output:** ERP, app and Talabat configuration, prepared as a change list. It applies the change only after a named person approves it, and logs both. Simulated until there is system access.
+- **Never:** applies a change without that approval, or turns an item on outside the approved stores and dates.
+
+### Guardian agent (Rollout and Sustain) – Level 3, act and report · milestone 8
+- **Input:** complaints, stock levels and store audit results (sample data now; photo and complaint feeds later).
+- **Output:** flags against the measurable standards: complaint spikes, stock-outs, audit misses, with the store and the evidence.
+- **Never:** signs off food safety or pulls a product. Quality and Ops decide.
+
+### Station copilot (Rollout) – Level 1 · milestone 8
+- **Input:** the approved Training pack only.
+- **Output:** answers crew questions at the station, quoting the pack. If the pack doesn't cover it, it says so and points to the trainer.
+- **Never:** invents a step, a standard or a food-safety answer.

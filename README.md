@@ -9,4 +9,19 @@ The agentic product-launch workflow for Cilantro: one Launch Record per product,
 - Data model: [docs/data-model.md](docs/data-model.md)
 - Build plan: [docs/build-plan.md](docs/build-plan.md)
 
-Status: handoff kit written; app build starts at milestone 1.
+## Run it
+
+Needs Node.js 20 or newer.
+
+```powershell
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. Use "Viewing as" in the header to switch roles. Data lives in `data/db.json`; "Reset demo data" on the Audit log page reloads the samples.
+
+```powershell
+npm test
+```
+
+Status: milestone 1 done (see [docs/CHANGELOG.md](docs/CHANGELOG.md)).

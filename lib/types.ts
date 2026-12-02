@@ -1,0 +1,346 @@
+export type Category = "hot_beverage" | "cold_beverage" | "food" | "bakery" | "dessert";
+
+/** "stopped" = ended at Gate 3; "retired" = taken off the menu at Gate 4 (kill). */
+export type Stage = "find" | "design" | "prepare" | "pilot" | "rollout" | "sustain" | "stopped" | "retired";
+
+export type Tier = 1 | 2 | 3;
+
+export type Role =
+  | "launch_owner"
+  | "ops_excellence"
+  | "marcom"
+  | "quality"
+  | "finance"
+  | "supply"
+  | "training"
+  | "it_erp"
+  | "experiment_lead"
+  | "ceo"
+  /** Manages users and roles only. Never edits launch data. */
+  | "admin";
+
+export interface User {
+  id: string;
+  name: string;
+  role: Role;
+}
+
+export interface Store {
+  id: string;
+  name: string;
+  area: number;
+}
+
+export interface Ingredient {
+  name: string;
+  isNew: boolean;
+  supplier: string;
+  supplierIsNew: boolean;
+  qty: number;
+  unit: string;
+  unitCostEgp: number;
+}
+
+export interface Equipment {
+  name: string;
+  isNew: boolean;
+}
+
+export interface Standard {
+  attribute: string;
+  target: number;
+  tolerance: number;
+  unit: string;
+}
+
+export interface Spec {
+  description: string;
+  ingredients: Ingredient[];
+  equipment: Equipment[];
+  newCategory: boolean;
+  newPartner: boolean;
+  capexEgp: number;
+  proposedPriceEgp: number;
+  standards: Standard[];
+  shelfLifeHours: number;
+  forecastUnitsPerStorePerDay: number;
+  /** Who it is for, written at Find & bet. */
+  targetCustomer?: string;
+  /** Extra prep time this item adds at the station, in seconds. Checked by the Ops capacity agent. */
+  prepSeconds?: number;
+}
+
+export type ThresholdMetric =
+  | "uplift_vs_control_pct"
+  | "attachment_pct"
+  | "units_per_store_day"
+  | "complaints_per_1000";
+
+export interface Threshold {
+  metric: ThresholdMetric;
+  operator: ">=" | "<=";
+  value: number;
+}
+
+export interface PilotDesign {
+  testStoreIds: string[];
+  controlStoreIds: string[];
+  startDate: string;
+  durationDays: number;
+  thresholds: Threshold[];
+  stopRule: string;
+}
+
+export interface FinanceCheckItem {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** Only a person with the Finance role can create one (integrity rule 8). */
+export interface FinanceOverride {
+  userId: string;
+  reason: string;
+  at: string;
+  recordVersion: number;
+  /** The numbers the override was granted for. If they change, the override lapses. */
+  marginPct: number;
+  priceEgp: number;
+  /** Launch cost the override was granted for (budget check). */
+  launchCostEgp?: number;
+  /** The failing checks this override covers. A new failing check (e.g. the budget) is not covered. */
+  blockedItems?: string[];
+}
+
+export interface FinanceCheck {
+  result: "pass" | "block";
+  items: FinanceCheckItem[];
+  costEgp: number;
+  marginPct: number;
+  priceEgp: number;
+  /** Capex plus pilot stock, checked against the quarter's launch budget. */
+  launchCostEgp?: number;
+  checkedAt: string;
+  recordVersion: number;
+  override?: FinanceOverride;
+}
+
+/** Ops capacity agent result. Only an Ops Excellence person overrides a block (integrity rule 8). */
+export interface CapacityCheck {
+  result: "pass" | "block";
+  items: FinanceCheckItem[];
+  recordVersion: number;
+  checkedAt: string;
+  override?: { userId: string; reason: string; at: string; recordVersion: number; signature: string };
+}
+
+/** Taking a product off after Stop (Gate 3) or Kill (Gate 4): each task is done by its team. */
+export interface CloseOutTask {
+  key: "deactivate" | "clear_stock";
+  label: string;
+  role: Role;
+  dueDate: string;
+  doneBy?: string;
+  doneAt?: string;
+}
+
+/** G0 is the bet decision at Find & bet (commit to develop). */
+export type GateId = "G0" | "G1" | "G2" | "G3" | "G4";
+
+export type GateStatus = "not_started" | "in_review" | "passed" | "vetoed" | "waiting_exception";
+
+/** Gate 3: scale / iterate / stop. Gate 4: keep / fix / kill. */
+export type GateProposal = "scale" | "iterate" | "stop" | "keep" | "fix" | "kill";
+
+export type MenuDecision = "keep" | "fix" | "kill";
+
+/** One Day-30 / Day-90 review at Gate 4. */
+export interface MenuReview {
+  checkpoint: number;
+  daysLive: number;
+  decision: MenuDecision;
+  /** What the Portfolio agent proposed, for the record. */
+  agentProposal: MenuDecision;
+  at: string;
+}
+
+export interface Approval {
+  id: string;
+  round: number;
+  userId: string;
+  role: Role;
+  decision: "approve" | "veto";
+  reason: string;
+  recordVersion: number;
+  at: string;
+  /** Only the CEO, and never for a Quality or CEO veto. */
+  overruledBy?: { userId: string; reason: string; at: string };
+}
+
+export interface GateState {
+  gate: GateId;
+  status: GateStatus;
+  /** Each submission starts a new round; only this round's approvals count. */
+  round: number;
+  proposedBy?: string;
+  proposedAt?: string;
+  proposal?: GateProposal;
+  proposalReason?: string;
+  approvals: Approval[];
+  decidedAt?: string;
+  /** A seat objected to the written round: it becomes a 30-minute council meeting. Others are notified. */
+  meeting?: {
+    round: number;
+    userId: string;
+    role?: Role;
+    reason: string;
+    at: string;
+    /** Tier 2: the 24-hour written window passed with seats still open, so the system called the meeting. */
+    overdue?: boolean;
+  };
+  /** No decision 48 hours after the objection: escalated to the CEO. */
+  escalatedAt?: string;
+  /** The CEO's call on a deadlock. Clears every seat except Quality, whose food-safety say stays absolute. */
+  ceoResolution?: { round: number; userId: string; decision: "approve" | "reject"; reason: string; at: string };
+}
+
+/** The teams that get a pack from the Brief agent before Go-live. Each is approved by a person in that team. */
+export type PackTeam = "marcom" | "training" | "it_erp" | "quality" | "supply";
+
+export type PackStatus = "draft" | "approved" | "changes_requested";
+
+export interface TeamPack {
+  team: PackTeam;
+  /** Simple markdown: ## headings, - bullets, 1. steps, **bold**. */
+  content: string;
+  /** "ai" = written by Claude; "template" = fixed template because AI isn't connected. */
+  source: "ai" | "template";
+  model?: string;
+  /** Always the agent. A person never approves a pack they prepared. */
+  preparedBy: string;
+  status: PackStatus;
+  draftNumber: number;
+  /** Record version the pack was drafted from. If the record changes, the pack is out of date. */
+  recordVersion: number;
+  generatedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  note?: string;
+  /** The reviewing team edited the agent's draft before approving. Logged. */
+  editedBy?: string;
+  editedAt?: string;
+}
+
+/** Scale / Iterate / Stop memo. Always carries the strongest case against its own recommendation. */
+export interface ReadoutMemo {
+  content: string;
+  source: "ai" | "template";
+  model?: string;
+  preparedBy: string;
+  requestedBy: string;
+  recommendation: GateProposal;
+  /** Pilot day the memo was written on. A memo from an earlier day is out of date. */
+  pilotDay: number;
+  recordVersion: number;
+  generatedAt: string;
+}
+
+export interface Launch {
+  id: string;
+  name: string;
+  category: Category;
+  ownerId: string;
+  stage: Stage;
+  spec: Spec;
+  pilotDesign?: PilotDesign;
+  tier: Tier;
+  tierReasons: string[];
+  financeCheck?: FinanceCheck;
+  gates?: Record<GateId, GateState>;
+  packs?: Partial<Record<PackTeam, TeamPack>>;
+  /** Gate 3 decision memo from the Pilot Readout agent. */
+  memo?: ReadoutMemo;
+  /** Demo only: days added to the pilot clock so a 14-day pilot can be shown in minutes. Logged. */
+  pilotClockOffsetDays?: number;
+  /** Set when Gate 3 decides SCALE. Day-30/90 reviews count from here. */
+  rolloutStartedAt?: string;
+  /** Demo only: days added to the on-menu clock. Logged. */
+  liveClockOffsetDays?: number;
+  reviews?: MenuReview[];
+  /** Sample data only: the hidden "truth" the simulation uses for this launch. Never shown as a result. */
+  sampleProfile?: { pilotFactor?: number; sustainFactor?: number };
+  capacityCheck?: CapacityCheck;
+  /** IT confirmed the product is set up on POS and the app for the pilot stores. */
+  published?: { userId: string; at: string; channels: string[] };
+  closeOut?: CloseOutTask[];
+  /** W7: Tasting Team result, recorded by the Launch Owner. */
+  tasteTest?: { result: "good" | "rework" | "reject"; note: string; date: string; recordedBy: string };
+  /** W8: customer test (CRM), recorded by the Launch Owner. Score out of 10. */
+  customerTest?: { score: number; people: number; note: string; date: string; recordedBy: string };
+  /** Go-live earlier than the stores' notice period. Launch Owner, with a reason; logged. */
+  urgent?: { userId: string; reason: string; at: string };
+  /** W18: reminders the Pilot Analyst sent the Launch Owner (days left). */
+  pilotReminders?: { daysLeft: number; at: string }[];
+  /** An agent below its starting autonomy: a person in the owning team confirms its result before it counts. */
+  agentConfirmations?: { agent: string; basis: string; userId: string; at: string }[];
+  /** Launch budget spent, recorded each time Gate 1 passes (capex once; pilot stock per pilot). */
+  budgetSpend?: { at: string; capexEgp: number; pilotStockEgp: number }[];
+  version: number;
+  /** The record (recipe, price) freezes at Gate 1. Iterate reopens it. */
+  lockedAt?: string;
+  /** Pilot targets, control stores and stop rule freeze at Gate 1 and stay frozen through Iterate; only the CEO changes them. */
+  thresholdsLockedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CategoryLimits {
+  minMarginPct: number;
+  priceBandMinEgp: number;
+  priceBandMaxEgp: number;
+}
+
+export interface QuarterLimits {
+  launchBudgetEgp: number;
+  menuSlots: number;
+  maxLivePilotsPerArea: number;
+  /** Ops Excellence: most extra prep time one item may add. */
+  maxPrepSeconds?: number;
+  /** IT: working days between Gate 1 and the pilot start, so stores get notice. */
+  noticeWorkingDays?: number;
+  /** Supply Chain: days of stock the rollout order covers. */
+  stockCoverDays?: number;
+  /** Quality: complaints per 1,000 units a product may not go above to scale. */
+  complaintsBaselinePer1000?: number;
+}
+
+/** Monthly spot-check: Finance or Quality marks a sampled agent output. An error lowers that agent's autonomy. */
+export interface SpotCheck {
+  id: string;
+  month: string;
+  eventId: string;
+  agent: string;
+  verdict: "correct" | "error";
+  note: string;
+  userId: string;
+  at: string;
+}
+
+export interface Limits {
+  categories: Record<Category, CategoryLimits>;
+  quarter: QuarterLimits;
+}
+
+/** actor is "user:<id>", "agent:<name>" or "system". Append-only. */
+export interface AuditEvent {
+  id: string;
+  at: string;
+  actor: string;
+  /** The person's role when they acted ("agent" or "system" otherwise). */
+  role?: Role | "agent" | "system";
+  action: string;
+  launchId?: string;
+  recordVersion?: number;
+  details: string;
+  reason?: string;
+}
