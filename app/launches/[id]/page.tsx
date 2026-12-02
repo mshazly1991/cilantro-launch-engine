@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   addEquipment,
+  addStandard,
+  removeStandard,
   addIngredient,
   removeEquipment,
   removeIngredient,
@@ -292,19 +294,41 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
 
           <Card>
             <CardTitle>Measurable Standards</CardTitle>
+            <p className="mb-3 text-sm text-muted">
+              What a good one measures, with how far it may be off. The Launch Owner adds them before Spec lock; Quality checks them at Gate 1.
+              Training, the Quality checklist and the Guardian&rsquo;s store audits use them.
+            </p>
             {spec.standards.length === 0 ? (
-              <p className="text-sm text-muted">No standards yet. Quality sets these before Spec lock.</p>
+              <p className="text-sm font-semibold">No standards yet. Gate 1 needs at least one.</p>
             ) : (
               <ul className="grid gap-3 sm:grid-cols-2">
-                {spec.standards.map((s) => (
-                  <li key={s.attribute} className="rounded-xl bg-cream px-4 py-3">
-                    <div className="text-[13px] font-semibold text-muted">{s.attribute}</div>
-                    <div className="font-display text-2xl font-bold">
-                      {s.target} {s.unit} <span className="font-sans text-sm font-semibold">± {s.tolerance}</span>
+                {spec.standards.map((s, i) => (
+                  <li key={`${s.attribute}-${i}`} className="flex items-start justify-between gap-2 rounded-xl bg-cream px-4 py-3">
+                    <div>
+                      <div className="text-[13px] font-semibold text-muted">{s.attribute}</div>
+                      <div className="font-display text-2xl font-bold">
+                        {s.target} {s.unit} <span className="font-sans text-sm font-semibold">± {s.tolerance}</span>
+                      </div>
                     </div>
+                    {editable && (
+                      <form action={removeStandard.bind(null, launch.id, i)}>
+                        <button className="text-xs font-semibold text-muted hover:underline" title={`Remove ${s.attribute}`}>
+                          Remove
+                        </button>
+                      </form>
+                    )}
                   </li>
                 ))}
               </ul>
+            )}
+            {editable && (
+              <form action={addStandard.bind(null, launch.id)} className="mt-5 grid gap-3 rounded-xl bg-cream p-4 sm:grid-cols-6">
+                <input name="attribute" required placeholder="What is measured (e.g. Weight)" className="sm:col-span-3" aria-label="What is measured" />
+                <input name="target" type="number" step="any" required placeholder="Target" aria-label="Target" />
+                <input name="tolerance" type="number" min={0} step="any" required placeholder="± Tolerance" aria-label="Tolerance" />
+                <input name="unit" required placeholder="Unit (g, °C)" aria-label="Unit" />
+                <button className={`${ghostButtonClass} sm:col-span-2`}>Add standard</button>
+              </form>
             )}
           </Card>
 

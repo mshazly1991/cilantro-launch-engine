@@ -63,6 +63,7 @@ import { canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/perm
 import { egp } from "@/lib/format";
 import type { Category, IdeaSource } from "@/lib/types";
 import { IDEA_SOURCES } from "@/lib/rules/ideas";
+import { describeStandard, validateStandard } from "@/lib/rules/standards";
 
 const CATEGORIES: Category[] = ["hot_beverage", "cold_beverage", "food", "bakery", "dessert"];
 
@@ -287,6 +288,33 @@ export async function removeEquipment(launchId: string, index: number) {
     const [removed] = l.spec.equipment.splice(index, 1);
     if (!removed) throw new Error("Equipment not found.");
     return removed.name;
+  });
+  done(launchId);
+}
+
+export async function addStandard(launchId: string, formData: FormData) {
+  const user = await requireEditor(launchId);
+  const s = {
+    attribute: text(formData.get("attribute"), "What is measured").slice(0, 60),
+    target: num(formData.get("target"), "Target", { min: -1000 }),
+    tolerance: num(formData.get("tolerance"), "Tolerance"),
+    unit: String(formData.get("unit") ?? "").trim().slice(0, 20),
+  };
+  mutateLaunch(launchId, user, "Added standard", (l) => {
+    const bad = validateStandard(s, l.spec.standards);
+    if (bad) throw new Error(bad);
+    l.spec.standards.push(s);
+    return describeStandard(s);
+  });
+  done(launchId);
+}
+
+export async function removeStandard(launchId: string, index: number) {
+  const user = await requireEditor(launchId);
+  mutateLaunch(launchId, user, "Removed standard", (l) => {
+    const [removed] = l.spec.standards.splice(index, 1);
+    if (!removed) throw new Error("Standard not found.");
+    return describeStandard(removed);
   });
   done(launchId);
 }
