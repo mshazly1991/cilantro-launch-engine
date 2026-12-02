@@ -51,6 +51,7 @@ export default function AuditPage() {
                   <td className="px-4 py-3">
                     <div className="font-semibold">{e.action}</div>
                     {e.details && <div className="text-muted">{e.details}</div>}
+                    {e.reason && <div className="italic">Reason: {e.reason}</div>}
                   </td>
                   <td className="px-4 py-3">{e.recordVersion ?? "—"}</td>
                 </tr>

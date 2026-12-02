@@ -29,12 +29,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <header className="sticky top-0 z-10 border-b border-hairline bg-cream/90 backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-8">
-            <nav className="flex shrink-0 items-center gap-4 sm:gap-5">
+            <nav className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-5">
               <Link href="/" className="whitespace-nowrap font-display text-lg font-bold sm:text-xl">
                 Launch Engine
               </Link>
               <Link href="/" className="hidden text-sm font-semibold hover:underline sm:inline">
                 Portfolio
+              </Link>
+              <Link href="/limits" className="whitespace-nowrap text-sm font-semibold hover:underline">
+                Limits
               </Link>
               <Link href="/audit" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Audit log

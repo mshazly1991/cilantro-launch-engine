@@ -1,0 +1,63 @@
+/**
+ * Finance agent (rule-based checker).
+ * Finance people own the limits; this agent applies them to every launch on every change.
+ * It can block, but it never sets the final price, and only a Finance person can override a block.
+ */
+import type { CategoryLimits, FinanceCheck, FinanceOverride, Spec } from "@/lib/types";
+import { bomCostEgp, marginPct, priceWithinBand } from "@/lib/rules/cost";
+import { egp, pct } from "@/lib/format";
+
+export type FinanceResult = Pick<FinanceCheck, "result" | "items" | "costEgp" | "marginPct" | "priceEgp">;
+
+export function runFinanceCheck(spec: Spec, band: CategoryLimits): FinanceResult {
+  const costEgp = bomCostEgp(spec);
+  const margin = marginPct(spec);
+  const price = spec.proposedPriceEgp;
+
+  const items = [
+    {
+      label: "Recipe is costed",
+      ok: spec.ingredients.length > 0 && costEgp > 0,
+      detail: costEgp > 0 ? `Cost per unit ${egp(costEgp)}` : "No costed ingredients yet",
+    },
+    {
+      label: "Gross margin",
+      ok: margin >= band.minMarginPct,
+      detail: `${pct(margin)} against a minimum of ${pct(band.minMarginPct, 0)}`,
+    },
+    {
+      label: "Price band",
+      ok: priceWithinBand(spec, band),
+      detail: `${egp(price)} against ${egp(band.priceBandMinEgp)}–${egp(band.priceBandMaxEgp)}`,
+    },
+  ];
+
+  return {
+    result: items.every((i) => i.ok) ? "pass" : "block",
+    items,
+    costEgp,
+    marginPct: margin,
+    priceEgp: price,
+  };
+}
+
+/** An override covers one specific block. If the price or margin moves, it lapses and the agent re-decides. */
+export function overrideStillApplies(override: FinanceOverride | undefined, next: FinanceResult): boolean {
+  if (!override) return false;
+  return next.result === "block" && override.marginPct === next.marginPct && override.priceEgp === next.priceEgp;
+}
+
+export type FinanceStatus = "pass" | "block" | "overridden" | "not_run";
+
+export function financeStatus(check: FinanceCheck | undefined): FinanceStatus {
+  if (!check) return "not_run";
+  if (check.result === "pass") return "pass";
+  return check.override ? "overridden" : "block";
+}
+
+export function failingReasons(check: Pick<FinanceCheck, "items">): string {
+  return check.items
+    .filter((i) => !i.ok)
+    .map((i) => `${i.label}: ${i.detail}`)
+    .join("; ");
+}

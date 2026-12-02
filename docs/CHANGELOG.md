@@ -1,5 +1,15 @@
 # Changelog
 
+## Milestone 2 – Finance agent (2026-12-02)
+
+- Finance agent (`lib/agents/finance.ts`): checks recipe costed, gross margin vs category minimum, price within band. PASS or BLOCK, with the numbers. Runs on every change and logs as `agent:finance` when its result changes.
+- Override: only a Finance person, with a written reason (10+ characters), enforced in the server action. Logged with the reason.
+- An override covers one specific block: if the price or margin changes, it lapses automatically and the agent re-decides (logged).
+- Finance Limits page: Finance edits minimum margin and price band per category; every launch in that category is re-tiered and re-checked. Others see it read-only.
+- Portfolio: Finance status chip on every launch and a "Finance blocks" count.
+- Existing local data is upgraded automatically (checks run once on first load).
+- 9 new tests (22 total). Type check and production build clean.
+
 ## Milestone 1 – Scaffold, Launch Record, tiering (2026-12-02)
 
 - Next.js 15 + TypeScript + Tailwind 4 app with Cilantro design tokens.

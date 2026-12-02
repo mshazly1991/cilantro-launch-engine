@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Category, Stage, Tier } from "@/lib/types";
 import { CATEGORY_DOT, CATEGORY_LABEL, STAGE_LABEL, TIER_INFO } from "@/lib/labels";
+import type { FinanceStatus } from "@/lib/agents/finance";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <section className={`rounded-2xl bg-white p-5 shadow-card sm:p-6 ${className}`}>{children}</section>;
@@ -43,6 +44,20 @@ export function StageChip({ stage }: { stage: Stage }) {
     <span className="inline-flex items-center rounded-full bg-peach/60 px-3 py-1 text-[13px] font-semibold">
       {STAGE_LABEL[stage]}
     </span>
+  );
+}
+
+const FINANCE_CHIP: Record<FinanceStatus, { label: string; style: string }> = {
+  pass: { label: "Finance ✓ Pass", style: "bg-butter text-teal ring-1 ring-hairline" },
+  block: { label: "Finance ✕ Blocked", style: "bg-maroon text-cream" },
+  overridden: { label: "Finance · Overridden", style: "bg-orange text-cream" },
+  not_run: { label: "Finance · Not checked", style: "bg-cream text-muted" },
+};
+
+export function FinanceChip({ status }: { status: FinanceStatus }) {
+  const c = FINANCE_CHIP[status];
+  return (
+    <span className={`inline-flex items-center rounded-full px-3 py-1 text-[13px] font-semibold ${c.style}`}>{c.label}</span>
   );
 }
 

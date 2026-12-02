@@ -84,6 +84,34 @@ export interface PilotDesign {
   stopRule: string;
 }
 
+export interface FinanceCheckItem {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** Only a person with the Finance role can create one (integrity rule 8). */
+export interface FinanceOverride {
+  userId: string;
+  reason: string;
+  at: string;
+  recordVersion: number;
+  /** The numbers the override was granted for. If they change, the override lapses. */
+  marginPct: number;
+  priceEgp: number;
+}
+
+export interface FinanceCheck {
+  result: "pass" | "block";
+  items: FinanceCheckItem[];
+  costEgp: number;
+  marginPct: number;
+  priceEgp: number;
+  checkedAt: string;
+  recordVersion: number;
+  override?: FinanceOverride;
+}
+
 export interface Launch {
   id: string;
   name: string;
@@ -94,6 +122,7 @@ export interface Launch {
   pilotDesign?: PilotDesign;
   tier: Tier;
   tierReasons: string[];
+  financeCheck?: FinanceCheck;
   version: number;
   lockedAt?: string;
   createdAt: string;

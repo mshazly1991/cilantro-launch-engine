@@ -17,6 +17,7 @@ import { bomCostEgp, marginPct, priceWithinBand } from "@/lib/rules/cost";
 import { TIER_INFO } from "@/lib/labels";
 import { dateTime, egp, pct } from "@/lib/format";
 import { buttonClass, Card, CardTitle, CategoryChip, ghostButtonClass, Source, StageChip } from "@/components/ui";
+import { FinanceCard } from "@/components/FinanceCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -295,11 +296,10 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
                 </dd>
               </div>
             </dl>
-            <p className="mt-3 rounded-xl bg-cream px-3 py-2 text-xs">
-              The Finance agent turns these numbers into a pass or block in the next milestone.
-            </p>
             <Source>sample data, limits set by Finance</Source>
           </Card>
+
+          <FinanceCard launch={launch} user={user} />
 
           <Card>
             <CardTitle aside={<Link href="/audit" className="text-[13px] font-semibold hover:underline">All</Link>}>
@@ -310,6 +310,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
                 <li key={e.id} className="border-l-2 border-hairline pl-3">
                   <div className="font-semibold">{e.action}</div>
                   {e.details && <div className="text-muted">{e.details}</div>}
+                  {e.reason && <div className="italic">Reason: {e.reason}</div>}
                   <div className="text-xs text-muted">
                     {actorName(e.actor)} · v{e.recordVersion ?? "–"} · {dateTime(e.at)}
                   </div>

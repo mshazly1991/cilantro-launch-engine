@@ -3,9 +3,17 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createLaunch, getLaunch, getUser, mutateLaunch, resetToSample } from "@/lib/data/store";
+import {
+  createLaunch,
+  getLaunch,
+  getUser,
+  mutateLaunch,
+  overrideFinance,
+  resetToSample,
+  updateCategoryLimits,
+} from "@/lib/data/store";
 import { getCurrentUser, VIEW_AS_COOKIE } from "@/lib/session";
-import { canCreateLaunch, canEditSpec } from "@/lib/rules/permissions";
+import { canCreateLaunch, canEditLimits, canEditSpec, canOverrideFinance } from "@/lib/rules/permissions";
 import { egp } from "@/lib/format";
 import type { Category } from "@/lib/types";
 
@@ -155,6 +163,29 @@ export async function toggleScopeFlag(launchId: string, flag: "newCategory" | "n
     return `${label}: ${l.spec[flag] ? "yes" : "no"}`;
   });
   done(launchId);
+}
+
+/** Integrity rule 8: only a Finance person overrides the Finance agent, with a written reason. */
+export async function overrideFinanceBlock(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  if (!canOverrideFinance(user)) throw new Error("Only a Finance person can override a Finance block.");
+  const reason = String(formData.get("reason") ?? "").trim().slice(0, 500);
+  if (reason.length < 10) throw new Error("Write a reason of at least 10 characters.");
+  overrideFinance(launchId, user, reason);
+  done(launchId);
+}
+
+export async function updateLimitsAction(category: Category, formData: FormData) {
+  const user = await getCurrentUser();
+  if (!canEditLimits(user)) throw new Error("Only Finance can change the limits.");
+  if (!CATEGORIES.includes(category)) throw new Error("Unknown category.");
+  const minMarginPct = num(formData.get("minMargin"), "Minimum margin");
+  const priceBandMinEgp = num(formData.get("bandMin"), "Lowest price");
+  const priceBandMaxEgp = num(formData.get("bandMax"), "Highest price");
+  if (minMarginPct > 100) throw new Error("Minimum margin can't be above 100%.");
+  if (priceBandMaxEgp < priceBandMinEgp) throw new Error("Highest price must be at least the lowest price.");
+  updateCategoryLimits(user, category, { minMarginPct, priceBandMinEgp, priceBandMaxEgp });
+  revalidatePath("/", "layout");
 }
 
 export async function resetDemoData() {
