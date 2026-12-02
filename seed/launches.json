@@ -6,7 +6,7 @@
     "food": { "minMarginPct": 60, "priceBandMinEgp": 90, "priceBandMaxEgp": 220 },
     "bakery": { "minMarginPct": 62, "priceBandMinEgp": 45, "priceBandMaxEgp": 120 },
     "dessert": { "minMarginPct": 62, "priceBandMinEgp": 70, "priceBandMaxEgp": 160 },
-    "quarter": { "launchBudgetEgp": 1500000, "menuSlots": 6, "maxLivePilotsPerArea": 2 }
+    "quarter": { "launchBudgetEgp": 1500000, "menuSlots": 3, "maxLivePilotsPerArea": 2 }
   },
   "stores": [
     { "id": "S01", "name": "Zamalek", "area": 1 },
@@ -151,6 +151,70 @@
         ],
         "stopRule": "Below 10 units per store per day for 4 days in a row"
       }
+    },
+    {
+      "id": "L-005",
+      "name": "Cardamom Latte",
+      "category": "hot_beverage",
+      "ownerId": "u-shorouk",
+      "stage": "rollout",
+      "rolloutStartedAt": "2026-10-30T09:00:00Z",
+      "sampleProfile": { "pilotFactor": 1.05, "sustainFactor": 1.0 },
+      "spec": {
+        "description": "Latte with cardamom syrup; a café classic in Egypt.",
+        "ingredients": [
+          { "name": "Espresso", "isNew": false, "supplier": "Existing roaster", "supplierIsNew": false, "qty": 18, "unit": "g", "unitCostEgp": 0.45 },
+          { "name": "Cardamom syrup", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 15, "unit": "ml", "unitCostEgp": 0.2 },
+          { "name": "Milk", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 250, "unit": "ml", "unitCostEgp": 0.04 }
+        ],
+        "equipment": [{ "name": "Espresso machine", "isNew": false }, { "name": "Steam wand", "isNew": false }],
+        "newCategory": false, "newPartner": false, "capexEgp": 0,
+        "proposedPriceEgp": 110,
+        "standards": [
+          { "attribute": "Serving temperature", "target": 68, "tolerance": 3, "unit": "°C" }
+        ],
+        "shelfLifeHours": 0,
+        "forecastUnitsPerStorePerDay": 22
+      },
+      "pilotDesign": {
+        "testStoreIds": ["S05", "S07"], "controlStoreIds": ["S06", "S08"],
+        "startDate": "2026-10-14", "durationDays": 14,
+        "thresholds": [{ "metric": "attachment_pct", "operator": ">=", "value": 3 }],
+        "stopRule": "Complaints above 5 per 1,000 units for 3 days in a row"
+      }
+    },
+    {
+      "id": "L-006",
+      "name": "Date and Walnut Muffin",
+      "category": "bakery",
+      "ownerId": "u-khadija",
+      "stage": "sustain",
+      "rolloutStartedAt": "2026-08-28T09:00:00Z",
+      "sampleProfile": { "pilotFactor": 0.9, "sustainFactor": 0.45 },
+      "reviews": [
+        { "checkpoint": 30, "daysLive": 31, "decision": "fix", "agentProposal": "fix", "at": "2026-09-28T10:00:00Z" }
+      ],
+      "spec": {
+        "description": "Soft muffin with dates and walnuts, baked off in store.",
+        "ingredients": [
+          { "name": "Muffin batter (existing)", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 1, "unit": "pc", "unitCostEgp": 15 },
+          { "name": "Dates and walnuts", "isNew": false, "supplier": "Existing", "supplierIsNew": false, "qty": 25, "unit": "g", "unitCostEgp": 0.12 }
+        ],
+        "equipment": [{ "name": "Oven", "isNew": false }],
+        "newCategory": false, "newPartner": false, "capexEgp": 0,
+        "proposedPriceEgp": 55,
+        "standards": [
+          { "attribute": "Weight", "target": 110, "tolerance": 5, "unit": "g" }
+        ],
+        "shelfLifeHours": 24,
+        "forecastUnitsPerStorePerDay": 20
+      },
+      "pilotDesign": {
+        "testStoreIds": ["S01", "S09"], "controlStoreIds": ["S02", "S10"],
+        "startDate": "2026-08-12", "durationDays": 14,
+        "thresholds": [{ "metric": "units_per_store_day", "operator": ">=", "value": 15 }],
+        "stopRule": "Below 8 units per store per day for 4 days in a row"
+      }
     }
   ],
   "_expected": {
@@ -158,6 +222,9 @@
     "L-002": "Tier 2 (new ingredient + new supplier), Finance PASS (cost 21.3 EGP vs 70 → 69.6%)",
     "L-003": "Tier 3 (new equipment, new category, partner, capex), Finance PASS (cost 52 EGP vs 145 → 64.1%) but CEO needed",
     "L-004": "Tier 1, Finance BLOCK (margin 56% < 62%) – demo of Finance-only override; its pilot shares stores with L-001, so Gate 2 flags the overlap",
+    "L-005": "Tier 1, on the menu since 30 Oct: Day-30 review due, Portfolio agent proposes KEEP",
+    "L-006": "Tier 1, on the menu since 28 Aug, FIX at Day 30: Day-90 review due, Portfolio agent proposes KILL",
+    "menuSlots": "3 new-item slots: L-005 and L-006 use two; scaling Spice White Mocha fills the third, so the next Scale needs a KILL first (one in, one out)",
     "gates": "L-001 is already in pilot (Gates 1 and 2 passed, record locked). L-002 has a complete pilot design and can be taken through Gate 1."
   }
 }

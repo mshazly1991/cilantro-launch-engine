@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  advanceLiveClock,
   advancePilotClock,
   createLaunch,
   decideGate,
@@ -203,7 +204,7 @@ export async function updateLimitsAction(category: Category, formData: FormData)
 // ---------- gates (permissions are enforced inside the data store) ----------
 
 const GATE_IDS: GateId[] = ["G1", "G2", "G3", "G4"];
-const PROPOSALS: GateProposal[] = ["scale", "iterate", "stop"];
+const PROPOSALS: GateProposal[] = ["scale", "iterate", "stop", "keep", "fix", "kill"];
 
 function gateId(g: string): GateId {
   if (!GATE_IDS.includes(g as GateId)) throw new Error("Unknown gate.");
@@ -335,6 +336,14 @@ export async function generateMemoAction(launchId: string) {
 export async function advancePilotClockAction(launchId: string, formData: FormData) {
   const user = await getCurrentUser();
   advancePilotClock(launchId, user, num(formData.get("days"), "Days", { min: 1 }));
+  done(launchId);
+}
+
+// ---------- Day-30 / Day-90 review (permissions are enforced inside the data store) ----------
+
+export async function advanceLiveClockAction(launchId: string, formData: FormData) {
+  const user = await getCurrentUser();
+  advanceLiveClock(launchId, user, num(formData.get("days"), "Days", { min: 1 }));
   done(launchId);
 }
 

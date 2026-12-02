@@ -139,5 +139,56 @@ describe("Gate 3: readout, memo and the council's decision", () => {
     store.decideGate("L-001", user("u-opex"), "G3", "approve", "");
     store.decideGate("L-001", user("u-quality"), "G3", "approve", "");
     expect(store.getLaunch("L-001")!.stage).toBe("rollout");
+    expect(store.getLaunch("L-001")!.rolloutStartedAt).toBeTruthy();
+  });
+});
+
+describe("Gate 4: keep, fix or kill", () => {
+  it("the menu is full after the Scale: one in, one out", () => {
+    expect(store.getMenuSlots()).toEqual({ used: 3, total: 3, full: true });
+  });
+
+  it("a weak product shows a KILL proposal from the Portfolio agent", () => {
+    const a = store.getMenuAssessment("L-006");
+    expect(a.due).toBe(true);
+    expect(a.checkpoint).toBe(90);
+    expect(a.proposal).toBe("kill");
+    expect(a.caseAgainst.length).toBeGreaterThan(0);
+  });
+
+  it("only Gate 4 proposals are accepted, and the owner never decides", () => {
+    expect(() => store.proposeGate("L-006", user("u-khadija"), "G4", "scale", "Sales are fine really")).toThrow();
+    store.proposeGate("L-006", user("u-khadija"), "G4", "kill", "Sales and repeat far below target");
+    expect(() => store.decideGate("L-006", user("u-khadija"), "G4", "approve", "")).toThrow();
+    expect(() => store.decideGate("L-006", user("u-marcom"), "G4", "approve", "")).toThrow(/don't sit at this gate/);
+  });
+
+  it("Ops Excellence, Finance and the CEO take it off the menu, which frees a slot", () => {
+    for (const id of ["u-opex", "u-finance", "u-ceo"]) store.decideGate("L-006", user(id), "G4", "approve", "");
+    const l = store.getLaunch("L-006")!;
+    expect(l.stage).toBe("retired");
+    expect(l.reviews!.at(-1)).toMatchObject({ checkpoint: 90, decision: "kill", agentProposal: "kill" });
+    expect(store.getMenuSlots().full).toBe(false);
+    expect(store.listAudit("L-006").some((e) => /Day-90 decision: KILL/i.test(e.action))).toBe(true);
+  });
+
+  it("a Day-30 KEEP reopens Gate 4 for the Day-90 review", () => {
+    expect(store.getMenuAssessment("L-005").checkpoint).toBe(30);
+    store.proposeGate("L-005", user("u-shorouk"), "G4", "keep", "Selling at forecast, people come back");
+    for (const id of ["u-opex", "u-finance", "u-ceo"]) store.decideGate("L-005", user(id), "G4", "approve", "");
+    const l = store.getLaunch("L-005")!;
+    expect(l.stage).toBe("sustain");
+    expect(l.gates!.G4.status).toBe("not_started");
+    expect(store.getMenuAssessment("L-005")).toMatchObject({ checkpoint: 90, due: false });
+    expect(() => store.proposeGate("L-005", user("u-shorouk"), "G4", "keep", "Still selling at forecast")).toThrow(/Review is due/);
+  });
+
+  it("only the Experiment Lead or the CEO moves the on-menu clock, and it is logged", () => {
+    expect(() => store.advanceLiveClock("L-005", user("u-shorouk"), 30)).toThrow(/Experiment Lead/);
+    const before = store.getMenuAssessment("L-005").daysLive;
+    store.advanceLiveClock("L-005", user("u-exp"), 60);
+    expect(store.getMenuAssessment("L-005").daysLive).toBe(before + 60);
+    expect(store.getMenuAssessment("L-005").due).toBe(true);
+    expect(store.listAudit("L-005")[0].action).toMatch(/on-menu clock/);
   });
 });

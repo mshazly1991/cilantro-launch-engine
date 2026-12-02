@@ -40,6 +40,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
   rollout: "Rollout",
   sustain: "On the menu",
   stopped: "Stopped",
+  retired: "Taken off the menu",
 };
 
 export const ROLE_LABEL: Record<Role, string> = {

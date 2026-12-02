@@ -21,8 +21,9 @@ import { FinanceCard } from "@/components/FinanceCard";
 import { GatesPanel } from "@/components/GatesPanel";
 import { PilotDesignCard } from "@/components/PilotDesignCard";
 import { TeamPacksCard } from "@/components/TeamPacksCard";
-import { getGateContext, getReadout, listStores } from "@/lib/data/store";
+import { getGateContext, getMenuAssessment, getReadout, listStores } from "@/lib/data/store";
 import { PilotReadoutCard } from "@/components/PilotReadoutCard";
+import { MenuReviewCard } from "@/components/MenuReviewCard";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -56,6 +57,7 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
   const events = listAudit(launch.id).slice(0, 10);
   const ctx = getGateContext(launch.id);
   const stores = listStores();
+  const menu = getMenuAssessment(launch.id);
 
   return (
     <main className="space-y-6">
@@ -79,7 +81,9 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         )}
       </div>
 
-      <GatesPanel launch={launch} user={user} ctx={ctx} />
+      <GatesPanel launch={launch} user={user} ctx={ctx} menuProposal={menu.due ? menu.proposal : undefined} />
+
+      <MenuReviewCard launch={launch} user={user} assessment={menu} />
 
       <PilotReadoutCard launch={launch} user={user} readout={getReadout(launch.id)} />
 

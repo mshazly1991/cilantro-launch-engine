@@ -36,14 +36,14 @@ export function canAdvanceClock(user: User, launch: Launch): { ok: boolean; why?
 export const EARLY_CALL_DAY = 7;
 
 /** Sales of the whole category range per store per day before the pilot (EGP), sample data. */
-const RANGE_BASELINE_EGP: Record<Category, number> = {
+export const RANGE_BASELINE_EGP: Record<Category, number> = {
   hot_beverage: 40000,
   cold_beverage: 25000,
   food: 20000,
   bakery: 12000,
   dessert: 10000,
 };
-const TRANSACTIONS_PER_STORE_DAY = 600;
+export const TRANSACTIONS_PER_STORE_DAY = 600;
 /** Share of the new item's sales taken from items already on the menu. */
 const CANNIBALISATION = 0.4;
 
@@ -63,7 +63,7 @@ function rnd(key: string): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-const between = (key: string, lo: number, hi: number) => lo + (hi - lo) * rnd(key);
+export const between = (key: string, lo: number, hi: number) => lo + (hi - lo) * rnd(key);
 
 // ---------- days ----------
 
@@ -94,7 +94,7 @@ export interface StoreDay {
 
 /** How well this product really sells against its forecast (hidden "truth" of the simulation). */
 export function performanceFactor(launch: Launch): number {
-  return round(between(`${launch.id}:perf`, 0.75, 1.25), 3);
+  return launch.sampleProfile?.pilotFactor ?? round(between(`${launch.id}:perf`, 0.75, 1.25), 3);
 }
 
 export function simulatePilot(launch: Launch, days: number): StoreDay[] {
@@ -295,7 +295,7 @@ export function recommend(results: ThresholdResult[], stop: StopRuleStatus): { r
   return { recommendation: "iterate", why: `${missed.length} of ${results.length} thresholds missed, but within reach.` };
 }
 
-/** Rollout order: areas 1 → 5, one area per week, pilot stores first. */
+/** Rollout order: areas 1 â†’ 5, one area per week, pilot stores first. */
 export function rolloutPlan(stores: Store[], m: Metrics) {
   const areas = [...new Set(stores.map((s) => s.area))].sort((a, b) => a - b);
   return areas.map((area, i) => {

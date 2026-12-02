@@ -9,9 +9,9 @@ export interface MixResult {
   warnings: string[];
 }
 
-/** Portfolio mix of active (not stopped) launches against the 60/30/10 target. */
+/** Portfolio mix of active (not stopped or retired) launches against the 60/30/10 target. */
 export function portfolioMix(launches: Launch[]): MixResult {
-  const active = launches.filter((l) => l.stage !== "stopped");
+  const active = launches.filter((l) => l.stage !== "stopped" && l.stage !== "retired");
   const counts: Record<Tier, number> = { 1: 0, 2: 0, 3: 0 };
   for (const l of active) counts[l.tier] += 1;
   const total = active.length;

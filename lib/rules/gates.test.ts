@@ -15,7 +15,7 @@ import {
 
 const as = (role: Role, id = `u-${role}`): User => ({ id, name: role, role });
 const stores = seed.stores as Store[];
-const ctx = (others: Launch[] = []): GateContext => ({ others, stores, maxLivePilotsPerArea: 2, today: "2026-12-02" });
+const ctx = (others: Launch[] = []): GateContext => ({ others, stores, maxLivePilotsPerArea: 2, today: "2026-12-02", menuSlots: 3 });
 
 const pilot = {
   testStoreIds: ["S05"],

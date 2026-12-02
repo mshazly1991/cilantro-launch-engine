@@ -1,5 +1,15 @@
 # Changelog
 
+## Milestone 6 – Day-90 keep/fix/kill (2026-12-02)
+
+- Portfolio agent (`lib/rules/portfolio.ts`): at Day 30 and Day 90 after rollout it scores a product on the menu (sales vs forecast, attachment, repeat buyers, complaints, margin, net range growth after cannibalisation) and proposes KEEP, FIX or KILL with the case against. Every measure shows its source ("POS – simulated sample data", later Zaki certified metrics).
+- Gate 4 is live: the Launch Owner proposes keep/fix/kill (may differ from the agent, with a reason); Ops Excellence, Finance and the CEO decide. KILL → "Taken off the menu"; KEEP or FIX at Day 30 reopens Gate 4 for Day 90; FIX at Day 90 schedules another review 30 days later. Each decision is stored with the agent's proposal and logged.
+- One in, one out: the quarter has 3 menu slots. A Scale at Gate 3 is refused while they are all used; killing a product frees one.
+- Portfolio page: "New items on the menu X of 3 slots" with a warning when full, and "Day N on the menu · agent proposes KILL" on live products.
+- Launch page: new Keep, Fix or Kill card (measures table, proposal, case against, past reviews, logged demo clock for the Experiment Lead or CEO).
+- Sample data: Cardamom Latte (Day 33, proposes KEEP) and Date and Walnut Muffin (Day 96, proposes KILL). Reset demo data to load them.
+- 14 new tests (77 total). Type check and production build clean. Walked the muffin through Gate 4 to KILL in the browser; the slot count dropped from 2 to 1 of 3.
+
 ## Milestone 5 – Pilot readout and Gate 3 memo (2026-12-02)
 
 - Pilot Readout agent (`lib/rules/pilot.ts`): daily test-vs-control data, simulated deterministically per launch and labelled "POS – simulated sample data". Measures units per store per day, attachment rate, uplift vs control (net growth across the whole category range, so cannibalisation counts) and complaints per 1,000 units.

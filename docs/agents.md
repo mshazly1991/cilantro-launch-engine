@@ -36,6 +36,9 @@ All agents run server-side, read from the Launch Record, write **drafts or check
 
 ### Portfolio agent (rule-based, MVP-light) – Level 1
 - At Day 30 / Day 90: scores product vs targets; flags KEEP / FIX / KILL proposal; applies one-in-one-out warning.
+- As built (`lib/rules/portfolio.ts`): six measures, each pass / watch / fail with its source: sales vs forecast (fail under 70%), attachment, repeat buyers (fail under 15%), complaints per 1,000 (fail over 5), gross margin vs the Finance minimum, and net range growth after cannibalisation (fail below 0).
+- KILL if sales fail and either net growth or repeat fails, or 3+ measures fail. FIX on any fail or 2+ on watch. Otherwise KEEP. Always lists the case against.
+- **Never:** decides. Ops Excellence, Finance and the CEO decide at G4.
 
 ## Next agents (milestones 7 and 8)
 

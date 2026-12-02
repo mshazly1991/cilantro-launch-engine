@@ -100,7 +100,8 @@ export function PilotReadoutCard({ launch, user, readout }: { launch: Launch; us
         </>
       )}
 
-      {/* Gate 3 memo */}
+      {/* Gate 3 memo (once the pilot is over, only shown if one was written) */}
+      {(memo || launch.stage === "pilot") && (
       <div className="mt-6 border-t border-hairline pt-5">
         <h3 className="font-sans! text-[15px] font-bold">Decision Memo</h3>
         {memo ? (
@@ -141,6 +142,7 @@ export function PilotReadoutCard({ launch, user, readout }: { launch: Launch; us
           </form>
         )}
       </div>
+      )}
 
       {clockAllowed.ok && readout.daysRun < readout.durationDays && (
         <form action={advancePilotClockAction.bind(null, launch.id)} className="mt-5 flex flex-wrap items-center gap-2 rounded-xl bg-cream p-3 text-sm">

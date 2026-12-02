@@ -1,6 +1,7 @@
 export type Category = "hot_beverage" | "cold_beverage" | "food" | "bakery" | "dessert";
 
-export type Stage = "find" | "design" | "prepare" | "pilot" | "rollout" | "sustain" | "stopped";
+/** "stopped" = ended at Gate 3; "retired" = taken off the menu at Gate 4 (kill). */
+export type Stage = "find" | "design" | "prepare" | "pilot" | "rollout" | "sustain" | "stopped" | "retired";
 
 export type Tier = 1 | 2 | 3;
 
@@ -116,7 +117,20 @@ export type GateId = "G1" | "G2" | "G3" | "G4";
 
 export type GateStatus = "not_started" | "in_review" | "passed" | "vetoed" | "waiting_exception";
 
-export type GateProposal = "scale" | "iterate" | "stop";
+/** Gate 3: scale / iterate / stop. Gate 4: keep / fix / kill. */
+export type GateProposal = "scale" | "iterate" | "stop" | "keep" | "fix" | "kill";
+
+export type MenuDecision = "keep" | "fix" | "kill";
+
+/** One Day-30 / Day-90 review at Gate 4. */
+export interface MenuReview {
+  checkpoint: number;
+  daysLive: number;
+  decision: MenuDecision;
+  /** What the Portfolio agent proposed, for the record. */
+  agentProposal: MenuDecision;
+  at: string;
+}
 
 export interface Approval {
   id: string;
@@ -199,6 +213,13 @@ export interface Launch {
   memo?: ReadoutMemo;
   /** Demo only: days added to the pilot clock so a 14-day pilot can be shown in minutes. Logged. */
   pilotClockOffsetDays?: number;
+  /** Set when Gate 3 decides SCALE. Day-30/90 reviews count from here. */
+  rolloutStartedAt?: string;
+  /** Demo only: days added to the on-menu clock. Logged. */
+  liveClockOffsetDays?: number;
+  reviews?: MenuReview[];
+  /** Sample data only: the hidden "truth" the simulation uses for this launch. Never shown as a result. */
+  sampleProfile?: { pilotFactor?: number; sustainFactor?: number };
   version: number;
   lockedAt?: string;
   createdAt: string;

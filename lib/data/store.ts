@@ -26,6 +26,7 @@ import {
   evaluateGate,
   GATE_NAME,
   gateChecks,
+  PROPOSALS,
   pilotDesignAccess,
   requiredSeats,
   type GateContext,
@@ -35,6 +36,16 @@ import { canDecidePack, canGeneratePacks, canRedraftPack, PACK_TEAM_LABEL, teams
 import { draftPack, type BriefFacts, type PackDraft } from "@/lib/agents/brief";
 import { buildReadout, canAdvanceClock, canRequestMemo, todayIso, type Readout } from "@/lib/rules/pilot";
 import { draftMemo } from "@/lib/agents/readout";
+import {
+  assessOnMenu,
+  canAdvanceLiveClock,
+  daysLive,
+  menuSlots,
+  nextCheckpoint,
+  type MenuAssessment,
+  type MenuSlots as MenuSlotsInfo,
+} from "@/lib/rules/portfolio";
+import type { MenuDecision } from "@/lib/types";
 
 interface Db {
   launches: Launch[];
@@ -122,15 +133,17 @@ function db(): Db {
 function initGates(d: Db, l: Launch) {
   l.gates = emptyGates();
   if (["pilot", "rollout", "sustain"].includes(l.stage)) {
+    const onMenu = l.stage !== "pilot";
     l.lockedAt = l.lockedAt ?? l.createdAt;
-    for (const g of ["G1", "G2"] as const) {
+    for (const g of onMenu ? (["G1", "G2", "G3"] as const) : (["G1", "G2"] as const)) {
       l.gates[g].status = "passed";
       l.gates[g].decidedAt = l.createdAt;
+      if (g === "G3") l.gates.G3.proposal = "scale";
     }
     d.audit.push(
       event({
         actor: "system",
-        action: "Gates 1 and 2 already passed",
+        action: onMenu ? "Gates 1 to 3 already passed" : "Gates 1 and 2 already passed",
         launchId: l.id,
         recordVersion: l.version,
         details: "Loaded from sample data. Spec and pilot targets are locked.",
@@ -357,6 +370,7 @@ function gateCtx(d: Db, launch: Launch): GateContext {
     stores: d.stores,
     maxLivePilotsPerArea: d.limits.quarter.maxLivePilotsPerArea,
     today: todayIso(),
+    menuSlots: d.limits.quarter.menuSlots,
   };
 }
 
@@ -379,11 +393,19 @@ const gateLabel = (g: GateId) => `Gate ${g.slice(1)} · ${GATE_NAME[g]}`;
 export function proposeGate(launchId: string, user: User, gate: GateId, proposal?: GateProposal, reason?: string) {
   const d = db();
   const launch = findLaunch(d, launchId);
-  const allowed = canPropose(user, launch, gate, gateCtx(d, launch));
+  const ctx = gateCtx(d, launch);
+  const allowed = canPropose(user, launch, gate, ctx);
   if (!allowed.ok) throw new Error(allowed.why);
-  if (gate === "G3") {
-    if (!proposal) throw new Error("Choose scale, iterate or stop.");
+  const options = PROPOSALS[gate];
+  if (options) {
+    if (!proposal || !options.includes(proposal)) throw new Error(`Choose ${options.join(", ")}.`);
     if (!reason || reason.trim().length < 10) throw new Error("Give a reason of at least 10 characters.");
+  } else if (proposal) {
+    throw new Error("This gate takes no proposal.");
+  }
+  // One in, one out: a Scale needs a free menu slot (enforced here, not only shown).
+  if (gate === "G3" && proposal === "scale" && menuSlots(ctx.others, ctx.menuSlots).full) {
+    throw new Error(`All ${ctx.menuSlots} menu slots are used. One in, one out: a product must be killed at Gate 4 before this one can scale.`);
   }
   const st = launch.gates[gate];
   st.round += 1;
@@ -498,6 +520,7 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
   } else if (gate === "G3") {
     if (st.proposal === "scale") {
       launch.stage = "rollout";
+      launch.rolloutStartedAt = nowIso();
     } else if (st.proposal === "stop") {
       launch.stage = "stopped";
     } else {
@@ -512,7 +535,68 @@ function settleGate(d: Db, launch: Launch & { gates: NonNullable<Launch["gates"]
     d.audit.push(
       event({ actor: "system", action: `Decision: ${String(st.proposal).toUpperCase()}`, details: `Launch moves to ${launch.stage}.`, ...base }),
     );
+  } else if (gate === "G4") {
+    const decision = st.proposal as MenuDecision;
+    const assessment = assessOnMenu(launch, d.limits.categories[launch.category].minMarginPct, todayIso());
+    const checkpoint = nextCheckpoint(launch) ?? assessment.daysLive;
+    launch.reviews = [
+      ...(launch.reviews ?? []),
+      { checkpoint, daysLive: assessment.daysLive, decision, agentProposal: assessment.proposal, at: nowIso() },
+    ];
+    launch.stage = decision === "kill" ? "retired" : "sustain";
+    // Another review ahead (Day 90, or a follow-up after FIX): the gate reopens for it.
+    if (decision !== "kill" && nextCheckpoint(launch) !== undefined) st.status = "not_started";
+    const next = nextCheckpoint(launch);
+    d.audit.push(
+      event({
+        actor: "system",
+        action: `Day-${checkpoint} decision: ${decision.toUpperCase()}`,
+        details:
+          decision === "kill"
+            ? "Taken off the menu. Its menu slot is free (one in, one out)."
+            : next
+              ? `Stays on the menu. Next review at Day ${next}. Portfolio agent had proposed ${assessment.proposal.toUpperCase()}.`
+              : `Stays on the menu. No further reviews. Portfolio agent had proposed ${assessment.proposal.toUpperCase()}.`,
+        ...base,
+      }),
+    );
   }
+}
+
+// ---------- on the menu: Day-30/90 reviews ----------
+
+export function getMenuAssessment(launchId: string): MenuAssessment {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  return assessOnMenu(launch, d.limits.categories[launch.category].minMarginPct, todayIso());
+}
+
+export function getMenuSlots(): MenuSlotsInfo {
+  const d = db();
+  return menuSlots(d.launches, d.limits.quarter.menuSlots);
+}
+
+/** Demo only: move the on-menu clock forward so Day-30/90 reviews can be shown. Logged. */
+export function advanceLiveClock(launchId: string, user: User, days: number) {
+  const d = db();
+  const launch = d.launches.find((l) => l.id === launchId);
+  if (!launch) throw new Error(`Launch ${launchId} not found`);
+  const allowed = canAdvanceLiveClock(user, launch);
+  if (!allowed.ok) throw new Error(allowed.why);
+  if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error("Move the clock 1 to 90 days.");
+  const before = daysLive(launch, todayIso());
+  launch.liveClockOffsetDays = (launch.liveClockOffsetDays ?? 0) + days;
+  d.audit.push(
+    event({
+      actor: `user:${user.id}`,
+      action: "Demo: moved the on-menu clock forward",
+      launchId,
+      recordVersion: launch.version,
+      details: `Day ${before} → ${daysLive(launch, todayIso())} on the menu. Simulated data only.`,
+    }),
+  );
+  save(d);
 }
 
 // ---------- team packs (Brief agent drafts, each team approves its own) ----------

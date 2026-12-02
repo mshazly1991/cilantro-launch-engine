@@ -7,6 +7,7 @@ import {
   GATES,
   gateChecks,
   nextGate,
+  PROPOSALS,
   requiredSeats,
   roundApprovals,
   seatStatus,
@@ -16,7 +17,7 @@ import {
 import { getUser } from "@/lib/data/store";
 import { GATE_STATUS_LABEL, ROLE_LABEL } from "@/lib/labels";
 import { dateTime } from "@/lib/format";
-import type { GateId, GateStatus, Launch, User } from "@/lib/types";
+import type { GateId, GateStatus, Launch, MenuDecision, User } from "@/lib/types";
 import { buttonClass, Card, ghostButtonClass } from "@/components/ui";
 
 const STATUS_STYLE: Record<GateStatus, string> = {
@@ -45,10 +46,24 @@ function Diamond({ status, current }: { status: GateStatus; current: boolean }) 
   );
 }
 
-export function GatesPanel({ launch, user, ctx }: { launch: Launch; user: User; ctx: GateContext }) {
+export function GatesPanel({
+  launch,
+  user,
+  ctx,
+  menuProposal,
+}: {
+  launch: Launch;
+  user: User;
+  ctx: GateContext;
+  menuProposal?: MenuDecision;
+}) {
   const gates = launch.gates;
   if (!gates) return null;
-  const focus: GateId = nextGate(launch) ?? "G3";
+  const next = nextGate(launch);
+  const onMenu = launch.stage === "rollout" || launch.stage === "sustain";
+  const settled = launch.stage === "stopped" || launch.stage === "retired" || (onMenu && !next);
+  const focus: GateId = next ?? (onMenu || launch.stage === "retired" ? "G4" : "G3");
+  const options = PROPOSALS[focus];
   const st = gates[focus];
   const seats = requiredSeats(focus, launch.tier);
   const checks = gateChecks(focus, launch, ctx);
@@ -64,7 +79,7 @@ export function GatesPanel({ launch, user, ctx }: { launch: Launch; user: User; 
       <ol className="mb-6 grid grid-cols-4 gap-2">
         {GATES.map((g) => (
           <li key={g} className="flex flex-col items-center gap-2 text-center">
-            <Diamond status={gates[g].status} current={g === focus && launch.stage !== "stopped"} />
+            <Diamond status={gates[g].status} current={g === focus && !settled} />
             <span className={`text-[12px] leading-tight sm:text-[13px] ${g === focus ? "font-bold" : "text-muted"}`}>
               Gate {g.slice(1)}
               <span className="hidden sm:block">{GATE_NAME[g]}</span>
@@ -73,11 +88,13 @@ export function GatesPanel({ launch, user, ctx }: { launch: Launch; user: User; 
         ))}
       </ol>
 
-      {launch.stage === "stopped" ? (
-        <p className="font-semibold">This launch was stopped at Gate 3. Its history is in the audit log.</p>
-      ) : focus === "G4" ? (
-        <p className="text-sm">
-          <b>Gate 4 · Keep, fix or kill</b> runs at Day 30 and Day 90 in the monthly portfolio review. It arrives in milestone 6.
+      {settled ? (
+        <p className="font-semibold">
+          {launch.stage === "stopped"
+            ? "This launch was stopped at Gate 3. Its history is in the audit log."
+            : launch.stage === "retired"
+              ? "Taken off the menu at Gate 4. Its history is in the audit log."
+              : "Kept on the menu after the Day-90 review. No more gates; it stays in the monthly portfolio review."}
         </p>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
@@ -123,6 +140,12 @@ export function GatesPanel({ launch, user, ctx }: { launch: Launch; user: User; 
               <p className="mt-3 text-sm">
                 The Pilot Readout agent recommends <b>{launch.memo.recommendation.toUpperCase()}</b>. The Launch Owner may propose
                 something else, with a reason. The council decides.
+              </p>
+            )}
+            {focus === "G4" && menuProposal && (
+              <p className="mt-3 text-sm">
+                The Portfolio agent proposes <b>{menuProposal.toUpperCase()}</b>. The Launch Owner may propose something else, with
+                a reason. Ops Excellence, Finance and the CEO decide.
               </p>
             )}
           </div>
@@ -188,16 +211,16 @@ export function GatesPanel({ launch, user, ctx }: { launch: Launch; user: User; 
             <div className="mt-4">
               {propose.ok ? (
                 <form action={proposeGateAction.bind(null, launch.id, focus)} className="space-y-3">
-                  {focus === "G3" && (
+                  {options && (
                     <>
                       <fieldset className="flex flex-wrap gap-3 text-sm">
-                        {(["scale", "iterate", "stop"] as const).map((p) => (
+                        {options.map((p) => (
                           <label key={p} className="flex items-center gap-1.5 rounded-full bg-cream px-3 py-1.5 font-semibold">
                             <input type="radio" name="proposal" value={p} required /> {p[0].toUpperCase() + p.slice(1)}
                           </label>
                         ))}
                       </fieldset>
-                      <textarea name="reason" required minLength={10} rows={2} className="w-full" placeholder="Why: results against the locked thresholds" />
+                      <textarea name="reason" required minLength={10} rows={2} className="w-full" placeholder={focus === "G4" ? "Why: results on the menu against targets" : "Why: results against the locked thresholds"} />
                     </>
                   )}
                   <button className={buttonClass}>

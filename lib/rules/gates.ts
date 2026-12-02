@@ -5,6 +5,7 @@
 import type {
   Approval,
   GateId,
+  GateProposal,
   GateState,
   GateStatus,
   Launch,
@@ -18,6 +19,7 @@ import { financeStatus } from "@/lib/agents/finance";
 import { bomCostEgp } from "@/lib/rules/cost";
 import { PACK_TEAM_LABEL, PACK_TEAMS, packsWaiting } from "@/lib/rules/packs";
 import { CASE_AGAINST_HEADING, EARLY_CALL_DAY, pilotDaysRun } from "@/lib/rules/pilot";
+import { daysLive, menuSlots, nextCheckpoint } from "@/lib/rules/portfolio";
 
 export const GATES: GateId[] = ["G1", "G2", "G3", "G4"];
 
@@ -40,9 +42,16 @@ export function requiredSeats(gate: GateId, tier: Tier): Role[] {
     case "G3":
       return tier === 1 ? ["ops_excellence", "quality"] : tier === 2 ? COUNCIL : [...COUNCIL, "ceo"];
     case "G4":
-      return []; // Day-30/90 portfolio review: milestone 6
+      // Monthly portfolio review. Keep, fix or kill is always a human decision; the CEO's veto is final.
+      return ["ops_excellence", "finance", "ceo"];
   }
 }
+
+/** What the Launch Owner can propose at each gate. */
+export const PROPOSALS: Partial<Record<GateId, GateProposal[]>> = {
+  G3: ["scale", "iterate", "stop"],
+  G4: ["keep", "fix", "kill"],
+};
 
 /** Quality's food-safety veto is absolute; the CEO's veto is final. Others escalate to the CEO. */
 export const FINAL_VETO_ROLES: Role[] = ["quality", "ceo"];
@@ -73,8 +82,10 @@ export interface GateContext {
   others: Launch[];
   stores: Store[];
   maxLivePilotsPerArea: number;
-  /** YYYY-MM-DD, for the pilot clock. */
+  /** YYYY-MM-DD, for the pilot and on-menu clocks. */
   today: string;
+  /** New-item menu slots this quarter (one in, one out). */
+  menuSlots: number;
 }
 
 export function pilotDesignProblems(pd: PilotDesign | undefined): string[] {
@@ -186,10 +197,36 @@ export function gateChecks(gate: GateId, launch: Launch, ctx: GateContext): Chec
             ? `Written on day ${memo.pilotDay}; the pilot is now on day ${days}. Ask for a new one`
             : `Agent recommends ${memo.recommendation.toUpperCase()}`,
       },
+      slotCheck(launch, ctx),
+    ];
+  }
+
+  if (gate === "G4") {
+    const days = daysLive(launch, ctx.today);
+    const cp = nextCheckpoint(launch);
+    return [
+      {
+        label: "Review is due",
+        ok: cp !== undefined && days >= cp,
+        detail: cp === undefined ? "No review left" : days >= cp ? `Day ${days} on the menu: Day-${cp} review` : `Day ${days} on the menu. Day-${cp} review opens in ${cp - days} days`,
+      },
     ];
   }
 
   return [];
+}
+
+/** One in, one out: Scale needs a free menu slot. Only blocks when the proposal is SCALE. */
+function slotCheck(launch: Launch, ctx: GateContext): CheckItem {
+  const slots = menuSlots(ctx.others, ctx.menuSlots);
+  const wantsScale = launch.gates?.G3.proposal === "scale" && launch.gates.G3.status !== "not_started";
+  return {
+    label: "Menu slot for Scale (one in, one out)",
+    ok: !(wantsScale && slots.full),
+    detail: slots.full
+      ? `All ${slots.total} slots used. Scale needs a product killed at Gate 4 first`
+      : `${slots.used} of ${slots.total} slots used`,
+  };
 }
 
 /** The gate this launch is working towards now, if any. */
@@ -204,7 +241,7 @@ export function nextGate(launch: Launch): GateId | undefined {
       return "G3";
     case "rollout":
     case "sustain":
-      return "G4";
+      return nextCheckpoint(launch) !== undefined || launch.gates?.G4.status === "in_review" ? "G4" : undefined;
     default:
       return undefined;
   }
@@ -243,7 +280,6 @@ export interface Allowed {
 
 export function canPropose(user: User, launch: Launch, gate: GateId, ctx: GateContext): Allowed {
   if (user.role !== "launch_owner") return { ok: false, why: "Only a Launch Owner submits a gate." };
-  if (gate === "G4") return { ok: false, why: "The Day-30/90 review arrives in milestone 6." };
   if (nextGate(launch) !== gate) return { ok: false, why: "This launch isn't at this gate." };
   const state = launch.gates?.[gate];
   if (state && (state.status === "in_review" || state.status === "waiting_exception" || state.status === "passed")) {

@@ -28,7 +28,9 @@ Any red item at a gate → the launch waits and an exception goes to the CEO.
 | G1 Spec lock | Quality | Ops Excellence, Marcom, Quality | + CEO |
 | G2 Go-live | Ops Excellence | Ops Excellence | Ops Excellence, CEO |
 | G3 Scale / Iterate / Stop | Ops Excellence, Quality | Ops Excellence, Marcom, Quality | + CEO |
-| G4 Keep / Fix / Kill | Monthly portfolio review (milestone 6) | | |
+| G4 Keep / Fix / Kill | Ops Excellence, Finance, CEO | Ops Excellence, Finance, CEO | Ops Excellence, Finance, CEO |
+
+Gate 4 runs at Day 30 and Day 90 after the Scale decision (and every 30 days after a FIX at Day 90). KEEP at Day 30 reopens it for Day 90; KEEP at Day 90 ends the reviews; KILL takes the product off the menu ("Taken off the menu") and frees its slot. **One in, one out:** a Scale at Gate 3 is refused while every menu slot is used.
 
 How a gate runs:
 - The Launch Owner submits once the automatic checks pass. The owner and the submitter can never approve (maker ≠ checker).

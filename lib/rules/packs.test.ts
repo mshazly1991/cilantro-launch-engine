@@ -77,7 +77,7 @@ describe("team packs", () => {
   });
 
   it("Gate 2 check needs all five packs approved", () => {
-    const ctx = { others: [], stores: [], maxLivePilotsPerArea: 2, today: "2026-12-02" };
+    const ctx = { others: [], stores: [], maxLivePilotsPerArea: 2, today: "2026-12-02", menuSlots: 3 };
     const check = (l: Launch) => gateChecks("G2", l, ctx).find((c) => c.label === "Team packs approved")!;
     expect(check(launch()).ok).toBe(false);
     expect(check(launch({ packs: { ...allApproved(), it_erp: pack("it_erp") } })).detail).toMatch(/Waiting for IT and ERP/);
