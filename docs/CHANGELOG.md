@@ -4,6 +4,12 @@
 
 - Docs only. Build plan gains milestone 10 ("Waiting for you", an in-app list of every item needing the viewer's action, with the rules in `lib/rules/waiting.ts`) and milestone 11 (real logins, then Slack DMs with an Open button and a monthly Launch Council digest; approvals stay in the app). PRD and data model updated (WaitingItem, Notification, SlackLink).
 
+## Fix: measurable standards can be added (2026-12-02)
+
+- Gate 1 needs at least one measurable standard, but the launch page had no way to add one, so new launches (such as those picked from the Idea Inbox) couldn't reach Spec lock.
+- The Measurable Standards card now has an add form (what is measured, target, ± tolerance, unit) and a Remove button. The Launch Owner edits them before Spec lock, like the rest of the record; Quality checks them at Gate 1 (maker ≠ checker). Each change is logged, bumps the record version and restarts a Gate 1 review in progress. A second standard for the same thing is refused. Rules in `lib/rules/standards.ts`.
+- 162 tests passing (3 new). Type check clean. Checked in the browser: adding "Wrap weight 220 g ± 10" turned the Gate 1 check green; no sideways scroll at 375 px. Demo data restored afterwards.
+
 ## Milestone 9: Share (2026-12-02)
 
 - README rewritten: status, run steps, optional Claude key, checks, a 12-step demo walkthrough by role, and how to host a shared demo. It also explains why a serverless host can't keep changes until the Supabase data layer lands.
