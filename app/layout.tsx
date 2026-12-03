@@ -3,7 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import { ViewingAs } from "@/components/ViewingAs";
 import { getCurrentUser } from "@/lib/session";
-import { listUsers, runTimers } from "@/lib/data/store";
+import { listUsers, listWaiting, runTimers } from "@/lib/data/store";
 import { ROLE_LABEL } from "@/lib/labels";
 import { AssistantPanel } from "@/components/AssistantPanel";
 
@@ -18,6 +18,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Timed jobs (48-hour deadlock escalation, pilot-end reminders) run on each page load; each fires once and is logged.
   runTimers();
   const user = await getCurrentUser();
+  const waiting = listWaiting(user).length;
   const options = listUsers().map((u) => ({ id: u.id, label: `${u.name} · ${ROLE_LABEL[u.role]}` }));
   return (
     <html lang="en">
@@ -38,6 +39,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </Link>
               <Link href="/" className="hidden text-sm font-semibold hover:underline sm:inline">
                 Portfolio
+              </Link>
+              <Link href="/waiting" className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold hover:underline">
+                Waiting for you
+                <span
+                  aria-label={`${waiting} waiting`}
+                  className={`min-w-6 rounded-full px-2 py-0.5 text-center text-[12px] font-bold ${waiting ? "bg-sun text-teal" : "bg-butter text-muted ring-1 ring-hairline"}`}
+                >
+                  {waiting}
+                </span>
               </Link>
               <Link href="/ideas" className="whitespace-nowrap text-sm font-semibold hover:underline">
                 Idea Inbox

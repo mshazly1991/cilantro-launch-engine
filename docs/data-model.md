@@ -89,7 +89,7 @@ id, name, role: 'launch_owner' | 'ops_excellence' | 'marcom' | 'quality' | 'fina
 id, at, actor ('user:<id>' | 'agent:<name>'), action, launchId, recordVersion, details, reason?. Append-only.
 
 ## WaitingItem (milestone 10, computed, not stored)
-`{ key, kind: 'pack' | 'gate_seat' | 'finance_block' | 'ceo_exception' | 'pack_changes' | 'council_pick' | 'setup_list' | 'guardian_flag', userId, launchId?, ideaId?, title, href, since }`. Worked out from the records by `lib/rules/waiting.ts` each time it's shown; `key` is stable for the same item (e.g. `gate_seat:L-002:G2:round-1:quality`), so milestone 11 can tell a new item from one already notified.
+`{ key, kind: 'pack' | 'pack_changes' | 'gate_seat' | 'gate_prep' | 'ceo_exception' | 'finance_block' | 'capacity_block' | 'agent_confirm' | 'studio_brief' | 'council_pick' | 'setup_list' | 'guardian_flag' | 'close_out', userId, launchId?, ideaId?, title, detail, href, source, since? }`. An item exists only when the permission rule behind its button lets that user act. Worked out from the records by `lib/rules/waiting.ts` each time it's shown; `key` is stable for the same item (e.g. `gate_seat:L-002:G2:round-1:quality`), so milestone 11 can tell a new item from one already notified.
 
 ## Notification (milestone 11)
 `{ id, channel: 'slack_dm' | 'slack_channel', userId?, slackChannel?, itemKey?, kind: 'waiting' | 'council_digest', text, href, status: 'sent' | 'failed', error?, sentAt }`. At most one `slack_dm` per user and `itemKey`; one `council_digest` per month. Each send (or failure) is also an AuditEvent with actor `system`. Notifications only inform and link; no decision is taken in Slack.

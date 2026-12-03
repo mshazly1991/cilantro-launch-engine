@@ -557,7 +557,12 @@ describe("Milestone 7: Idea Inbox, Scout and the council pick", () => {
     expect(here.text).toContain("L-004");
     const waiting = await store.askAssistant(user("u-quality"), "What's waiting for me today?");
     expect(waiting).toMatchObject({ intent: "waiting", kind: "rules" });
-    expect(waiting.text).toMatch(/Idea Inbox: \d+ idea/);
+    // Same rules as the "Waiting for you" list: every item on the list, and nothing else.
+    const list = store.listWaiting(user("u-quality"));
+    expect(list.length).toBeGreaterThan(0);
+    expect(waiting.text).toContain(`(${list.length}, oldest first`);
+    for (const item of list) expect(waiting.text).toContain(item.title);
+    expect(waiting.text.split("\n").filter((l) => l.startsWith("- ")).length).toBe(list.length);
     const admin = await store.askAssistant(user("u-admin"), "What's waiting for me?");
     expect(admin.text).toMatch(/users and roles only/);
     const other = await store.askAssistant(user("u-ceo"), "Which pilots are running in area 1?");

@@ -1,5 +1,27 @@
 # Changelog
 
+## Milestone 10: "Waiting for you" (2026-12-03)
+
+- New **Waiting for you** page (`/waiting`). It lists everything that needs the current "Viewing as" person, oldest first, and each item opens the exact card on the launch page or the idea in the Idea Inbox. The header shows the count.
+- One set of rules in `lib/rules/waiting.ts`. An item shows only when the permission rule behind its button says this person can act, so integrity rules carry over automatically. Maker ≠ checker: the owner or proposer never sees a seat on their own launch, and an idea's submitter never gets its pick. Only Finance sees a Finance block. Quality's veto never reaches the CEO, because nobody can overrule it.
+- Items covered:
+  - team packs to approve, or to redraft when the record changed (that team);
+  - changes asked on the owner's pack (Launch Owner);
+  - gate seats to decide (that seat);
+  - council vetoes and deadlocks (CEO);
+  - Finance blocks (Finance) and Ops capacity blocks (Ops Excellence);
+  - agent results to confirm after a spot-check drop (owning team);
+  - Studio briefs (Marcom);
+  - ideas for the monthly council pick (council seats and the CEO);
+  - Setup change lists, once their week starts (IT);
+  - open Guardian flags (its team);
+  - close-out tasks after Stop or Kill;
+  - the owner's own launches to get ready for, or submit to, the next gate.
+- Each item has a stable key (e.g. `gate_seat:L-002:G1:round-1:quality`) so milestone 11 can notify once per item. Every item shows its source.
+- The assistant's "What's waiting for me today?" now answers from the same rules, so it always matches the list. The old copy in `lib/agents/assistant.ts` is gone.
+- 175 tests passing (13 new in `lib/rules/waiting.test.ts`; the assistant test now checks its answer against the list). Type check and `npm run build` clean.
+- Checked in the browser for every role: each sees only its own items, the header count matches, and a click lands on the right card below the sticky header. Demo data restored afterwards.
+
 ## Plan: notifications (2026-12-02)
 
 - Docs only. Build plan gains milestone 10 ("Waiting for you", an in-app list of every item needing the viewer's action, with the rules in `lib/rules/waiting.ts`) and milestone 11 (real logins, then Slack DMs with an Open button and a monthly Launch Council digest; approvals stay in the app). PRD and data model updated (WaitingItem, Notification, SlackLink).
