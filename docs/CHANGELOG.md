@@ -1,5 +1,20 @@
 # Changelog
 
+## Plan: the agents' next level (2026-12-03)
+
+- Docs only. `docs/agents.md` gains "Next level": the CEO's expected outcomes and guardrails for Scout, Formulator, Forecaster, Brief, Studio, Pilot Analyst, Guardian and the assistant. The other agents stay as they are.
+- Highlights:
+  - Scout ranks by gross-profit potential, from trends, online talk, Zaki sales, complaints and personas.
+  - Forecaster adds materials.
+  - Formulator uses existing SKUs first and writes the prep method.
+  - Brief writes for personas and the Training pack becomes a full kit.
+  - Studio covers every channel, with AI draft images.
+  - The pilot pass mark is 85% of each target, with Finance (≤ 10%) and CEO (> 10%) overrides.
+  - Guardian adds a first root-cause analysis and corrective actions.
+  - The assistant uses Claude, capped at USD 1 per employee per day.
+- The integrity rules are unchanged: agents recommend, people decide.
+- Build plan gains milestones 12 to 16, built before milestone 11 (on hold).
+
 ## Milestone 10: "Waiting for you" (2026-12-03)
 
 - New **Waiting for you** page (`/waiting`). It lists everything that needs the current "Viewing as" person, oldest first, and each item opens the exact card on the launch page or the idea in the Idea Inbox. The header shows the count.

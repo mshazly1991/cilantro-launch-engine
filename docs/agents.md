@@ -121,3 +121,101 @@ Same rules as the MVP agents: Level 1 (draft) unless noted, every action in the 
   - **Food-safety questions:** questions about allergens, nuts, dropped food and the like are answered only if a pack line says it in so many words. Otherwise it says stop and ask before serving.
   - **With Claude:** with an API key, Claude may word the answer, but only lines it quotes word for word from the pack are kept. With none, or a food-safety answer not in the pack, the rule-based answer is used.
   - **Logged:** every question is logged as `agent:copilot`.
+
+## Next level (agreed with the CEO on 2026-12-03; milestones 12 to 16)
+
+The targets below replace the "as built" behaviour as each milestone lands. The integrity rules in CLAUDE.md still apply in full:
+- agents draft, check and recommend;
+- people make the calls on food safety, price, anything customer-facing, go-live, scale and kill;
+- every number shows its source;
+- every recommendation shows the case against;
+- everything is logged.
+
+Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Portfolio.
+
+**Shared groundwork:**
+- **Real data adapters:**
+  - Sales come from **Zaki** (certified metrics, labelled "Zaki certified metric").
+  - Personas come from the **Cilantro Customer Personas 2026** artifact, plus the Customer Insight Pack and the Persona Mapping & Pilot Plan.
+  - Complaints come from the **Food Safety Complaints Tracker** and the Review Pulse.
+  - Each adapter falls back to the sample data, clearly labelled, when its source isn't connected, so the demo always works.
+  - The app server needs its own read access to Zaki and to the artifacts; IT sets this up once.
+- **Web research:** Claude's server-side web search, with every finding cited (URL and date). Social platforms (Google, Meta, TikTok) are read through public web results; there is no direct platform access.
+- **Spot-check coverage:** every agent that produces output is in the monthly spot-check, not just six of them.
+
+### 1. Scout – Level 1 · milestone 13
+- **Outcome:** new product ideas with the highest potential to **increase gross profit (EGP)**, ranked by that potential.
+- **Works from:**
+  - global and Egyptian food and coffee trends;
+  - the most talked-about products relevant to us online (Google, Meta, TikTok and others);
+  - our own sales (Zaki);
+  - our own complaints;
+  - our personas;
+  - the Idea Inbox.
+- **Each card shows:**
+  - the gross-profit estimate as a range, with the method, after cannibalisation;
+  - which persona the idea is for;
+  - the evidence, each item with its source and date;
+  - the case against.
+- **Never:** picks. The monthly council picks. It never presents a trend claim without a source.
+
+### 3. Formulator – Level 1 · milestone 14
+- **Outcome:** the recipe that best fits the consumer (the target persona).
+- **Guardrails:**
+  - Use ingredients (SKUs) and equipment we already have wherever possible. Every new item is flagged and counts toward the tier.
+  - Optimise for impact and ease of implementation, and show both scores.
+  - Keep cost per unit within Finance's limits for the category.
+  - Research recipes online and cite them.
+  - Write the step-by-step preparation method, which feeds the standards and the Training pack.
+- **Never:** sets the final price, or changes the record without the Launch Owner applying it.
+
+### 4. Forecaster – Level 1 · milestone 13
+- **Outcome:** a forecast of total sales (units and EGP, per store per day and in total) and of **materials**: units × recipe, giving the quantity of each ingredient for the pilot and for rollout.
+- **Guardrails:**
+  - Use our own data (Zaki, comparable launches).
+  - Use external data from others who launched similar products, cited.
+  - Show the method and a range.
+- **Never:** changes a forecast after Spec lock.
+
+### 7. Brief – Level 1 · milestone 15
+- **Outcome:** detailed team packs written for the **target personas**: who we're targeting, why, and what they care about.
+- **The Training pack becomes a full training kit:**
+  - the detailed preparation method;
+  - a how-to-prepare video (a script and shot list now, AI video when possible);
+  - why we're launching this product;
+  - a selling script;
+  - when and how to upsell it.
+- **Never:** approves. Each team approves its own pack.
+
+### 8. Studio – Level 1 · milestone 15
+- **Outcome:** content for every channel:
+  - Meta, TikTok, internal channels, app visuals and Talabat visuals;
+  - beauty shots, ad shots, digital and menu-board shots;
+  - copy, captions and the tagline.
+- **AI images when possible:** an image-generation service makes draft images from the shot briefs. Otherwise the shot briefs go to a photographer.
+- **Guardrails:** stick to the Cilantro design system (colours, type, tone).
+- **Never:** publishes. Everything customer-facing needs Marcom's approval (integrity rule 3). AI images are tagged "AI draft".
+
+### 10. Pilot Analyst – Level 3 daily, Level 1 memo · milestone 16
+- **New pass mark:** each locked pilot target counts as met at **85%** of its value (units and attachment ≥ 85% of target), replacing today's 95% for units. It's a Rules-page value.
+- **Margin and complaints:** still strict pass/fail. A miss can be accepted by override: **Finance up to 10%** below the line, **the CEO beyond 10%**. Each override needs a written reason and is logged.
+- **Outcome:** a clear recommendation (Scale, Iterate or Stop) with the case against.
+- **Still never decides.** The council decides at Gate 3 (integrity rules 3 and 4), unless the CEO changes CLAUDE.md.
+
+### 11. Guardian – Level 3 for flags, Level 1 for analysis · milestone 16
+- **Outcome:** for each complaint flag:
+  - a notification to the owning team ("Waiting for you" now, Slack after milestone 11);
+  - an analysis (pattern by store, time and channel);
+  - a first **root-cause analysis**;
+  - suggested **corrective actions**.
+- **Never:** pulls a product, signs off food safety, or carries out a corrective action. Quality or Ops decide and close the flag.
+
+### 14. Ask the Launch Engine – Level 1 · milestone 12
+- **Outcome:** connects to Claude and thinks questions through (adaptive thinking), over the role-scoped records, with sources.
+- **Cost cap:** no more than **USD 1 per employee per day** (Cairo day) on the assistant. Cost is worked out from each answer's token usage and a price table in config. At the cap it stops answering with AI until the next day and says so; the rule-based answers keep working.
+- **Logged:** every answer's cost goes in the audit log.
+- **Never:** approves, edits or moves anything.
+
+### Open points
+- **Complaints override:** the Finance 10% / CEO override clearly fits margin. Should a complaints miss instead be overridden by Quality and Ops (with the CEO beyond 10%)?
+- **Image and video service:** which provider, once the image-generation step is built.
