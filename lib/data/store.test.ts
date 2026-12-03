@@ -835,3 +835,33 @@ describe("web research (milestone 13)", () => {
     expect(fc.materials).toHaveLength(l.spec.ingredients.length);
   });
 });
+
+describe("Formulator recipes (milestone 14)", () => {
+  it("the owner applies any scored recipe; its method goes on the Spec and the log says if it wasn't the recommended one", () => {
+    const l = store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt)!;
+    const owner = user(l.ownerId);
+    store.askFormulator(l.id, owner);
+    const f = store.getLaunch(l.id)!.formulatorDraft!;
+    expect(f.recipeOptions!.length).toBeGreaterThan(0);
+    expect(f.caseAgainst!.length).toBeGreaterThan(0);
+    expect(store.listAudit(l.id)[0].details).toMatch(/Recommended: /);
+    const other = f.recipeOptions!.findIndex((_, i) => i !== f.recommended);
+    const pick = other >= 0 ? other : f.recommended!;
+    expect(() => store.applyFormulation(l.id, user("u-marcom"), 1, pick)).toThrow(/Launch Owner/);
+    expect(() => store.applyFormulation(l.id, owner, 1, 9)).toThrow(/Choose one of the Formulator's recipes/);
+    store.applyFormulation(l.id, owner, 1, pick);
+    const after = store.getLaunch(l.id)!;
+    expect(after.spec.ingredients.map((i) => i.name)).toEqual(f.recipeOptions![pick].ingredients.map((i) => i.name));
+    expect(after.spec.prepMethod).toEqual(f.recipeOptions![pick].prepMethod);
+    expect(after.spec.proposedPriceEgp).toBe(f.recipeOptions![pick].priceOptions[1].priceEgp);
+    if (pick !== f.recommended) expect(store.listAudit(l.id)[0].details).toMatch(/not the recommended one/);
+  });
+
+  it("recipe research is the Launch Owner's to ask for, and needs Claude", async () => {
+    const l = store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt && x.formulatorDraft && !x.formulatorDraft.appliedAt) ?? store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt)!;
+    if (!l.formulatorDraft || l.formulatorDraft.appliedAt) store.askFormulator(l.id, user(l.ownerId));
+    await expect(store.researchRecipe(l.id, user("u-quality"))).rejects.toThrow(/Launch Owner/);
+    const r = await store.researchRecipe(l.id, user(l.ownerId));
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/AI isn't connected/) });
+  });
+});

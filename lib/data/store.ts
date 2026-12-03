@@ -93,9 +93,11 @@ import { canEditSpec } from "@/lib/rules/permissions";
 import { draftFormulation } from "@/lib/agents/formulator";
 import { draftForecast } from "@/lib/agents/forecaster";
 import { loadSources } from "@/lib/sources/load";
+import { matchPersona } from "@/lib/sources";
 import {
   forecastResearchRequest,
   ideaResearchRequest,
+  recipeResearchRequest,
   searchWebWithClaude,
   toFindings,
   type SearchReply,
@@ -2019,7 +2021,7 @@ async function runResearch(
   user: User,
   key: string,
   req: SearchRequest,
-  log: { actor: "agent:scout" | "agent:forecaster"; ideaId?: string; launchId?: string; recordVersion?: number; what: string },
+  log: { actor: "agent:scout" | "agent:forecaster" | "agent:formulator"; ideaId?: string; launchId?: string; recordVersion?: number; what: string },
   deps: ResearchDeps,
 ): Promise<{ research?: WebResearch; outcome: ResearchOutcome }> {
   const connected = deps.connected ?? aiConnected();
@@ -2164,38 +2166,80 @@ export function askFormulator(launchId: string, user: User) {
   const d = db();
   const launch = findLaunch(d, launchId);
   designAgentAllowed(user, launch);
-  const draft = draftFormulation(launch, d.launches.filter((l) => l.id !== launchId), d.limits.categories[launch.category]);
-  launch.formulatorDraft = { ...draft, generatedAt: nowIso() };
+  const sources = loadSources();
+  // The persona from Scout's card; for ideas carded before milestone 13, match it now.
+  const idea = d.ideas?.find((i) => i.id === launch.ideaId);
+  const match = idea?.scoutCard?.persona ? undefined : matchPersona(sources, `${launch.name} ${idea?.evidence ?? ""}`, launch.category);
+  const persona = idea?.scoutCard?.persona ?? (match ? { name: match.persona.name, why: match.why, source: match.source } : undefined);
+  const draft = draftFormulation(launch, d.launches.filter((l) => l.id !== launchId), d.limits.categories[launch.category], {
+    sources,
+    ...(persona ? { persona: { name: persona.name, why: persona.why, source: persona.source } } : {}),
+  });
+  const research = launch.formulatorDraft?.research;
+  launch.formulatorDraft = { ...draft, ...(research ? { research } : {}), generatedAt: nowIso() };
+  const opts = (draft.recipeOptions ?? [])
+    .map((o, i) => `${i === draft.recommended ? "Recommended: " : ""}${o.label} (cost ${egp(o.costEgp)}, impact ${o.impact.score}, ease ${o.ease.score}${o.withinCostLimit ? "" : ", over the cost limit"})`)
+    .join("; ");
   d.audit.push(
     event({
       actor: "agent:formulator",
       action: "Drafted the recipe and price options",
       launchId,
       recordVersion: launch.version,
-      details: `Asked by ${user.name}. ${draft.ingredients.length} ingredients, cost ${egp(draft.costEgp)} per unit. Options: ${draft.priceOptions.map((p) => `${p.label} ${egp(p.priceEgp)} (${p.marginPct}%)`).join(", ")}. AI draft; the Launch Owner chooses the price. Source: ${draft.source}.`,
+      details: `Asked by ${user.name}. ${opts || `${draft.ingredients.length} ingredients, cost ${egp(draft.costEgp)} per unit`}. Prices for the recommended recipe: ${draft.priceOptions.map((p) => `${p.label} ${egp(p.priceEgp)} (${p.marginPct}%)`).join(", ")}. Case against: ${(draft.caseAgainst ?? []).join(" ")} AI draft; the Launch Owner chooses the recipe and the price. Source: ${draft.source}.`,
     }),
   );
   save(d);
 }
 
-/** The Launch Owner applies the Formulator draft, choosing one price option or keeping today's price. */
-export function applyFormulation(launchId: string, user: User, priceOption: number | "keep") {
+/**
+ * The Launch Owner applies the Formulator draft: one of its recipes (the recommended one by default) and one of
+ * that recipe's price options, or today's price. The recipe's prep method goes on the Spec.
+ */
+export function applyFormulation(launchId: string, user: User, priceOption: number | "keep", recipeOption?: number) {
   const launch = getLaunch(launchId);
   if (!launch) throw new Error(`Launch ${launchId} not found`);
   designAgentAllowed(user, launch);
   const draft = launch.formulatorDraft;
   if (!draft || draft.appliedAt) throw new Error("Ask the Formulator for a new draft first.");
   if (draft.recordVersion !== launch.version) throw new Error("The record changed since this draft. Ask the Formulator again.");
-  const option = priceOption === "keep" ? undefined : draft.priceOptions[priceOption];
+  const recipes = draft.recipeOptions;
+  const ri = recipeOption ?? draft.recommended ?? 0;
+  const recipe = recipes?.[ri];
+  if (recipes && !recipe) throw new Error("Choose one of the Formulator's recipes.");
+  const chosen = recipe ?? { label: "Recipe", ingredients: draft.ingredients, equipment: draft.equipment, prepSeconds: draft.prepSeconds, costEgp: draft.costEgp, priceOptions: draft.priceOptions, prepMethod: draft.prepMethod ?? [] };
+  const option = priceOption === "keep" ? undefined : chosen.priceOptions[priceOption];
   if (priceOption !== "keep" && !option) throw new Error("Choose one of the three price options, or keep today's price.");
   return applyChange(launchId, user, "Applied the Formulator draft", (l) => {
-    l.spec.ingredients = draft.ingredients.map((i) => ({ ...i }));
-    l.spec.equipment = draft.equipment.map((e) => ({ ...e }));
-    if (!l.spec.prepSeconds) l.spec.prepSeconds = draft.prepSeconds;
+    l.spec.ingredients = chosen.ingredients.map((i) => ({ ...i }));
+    l.spec.equipment = chosen.equipment.map((e) => ({ ...e }));
+    if (!l.spec.prepSeconds) l.spec.prepSeconds = chosen.prepSeconds;
+    if (chosen.prepMethod.length) l.spec.prepMethod = [...chosen.prepMethod];
     if (option) l.spec.proposedPriceEgp = option.priceEgp;
     l.formulatorDraft = { ...draft, appliedAt: nowIso(), appliedBy: user.id };
-    return `${draft.ingredients.length} ingredients, cost ${egp(draft.costEgp)} per unit. ${option ? `Price chosen by the owner: ${option.label} ${egp(option.priceEgp)}.` : `Price kept at ${egp(l.spec.proposedPriceEgp)}.`}`;
+    const which = recipe ? `Recipe: ${recipe.label}${ri === draft.recommended ? " (recommended)" : " (not the recommended one)"}. ` : "";
+    return `${which}${chosen.ingredients.length} ingredients, cost ${egp(chosen.costEgp)} per unit. ${option ? `Price chosen by the owner: ${option.label} ${egp(option.priceEgp)}.` : `Price kept at ${egp(l.spec.proposedPriceEgp)}.`}`;
   }, {});
+}
+
+/** Formulator researches recipes for this product on the web (cited). The Launch Owner asks. */
+export async function researchRecipe(launchId: string, user: User, deps: ResearchDeps = {}): Promise<ResearchOutcome> {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  designAgentAllowed(user, launch);
+  if (!launch.formulatorDraft) throw new Error("Ask the Formulator for a draft first.");
+  const { research, outcome } = await runResearch(
+    user,
+    `recipe:${launchId}`,
+    recipeResearchRequest(launch),
+    { actor: "agent:formulator", launchId, recordVersion: launch.version, what: `recipes for ${launch.name} (${launch.id})` },
+    deps,
+  );
+  if (research && launch.formulatorDraft) {
+    launch.formulatorDraft = { ...launch.formulatorDraft, research };
+    save(db());
+  }
+  return outcome;
 }
 
 /** Forecaster estimates units per store per day from comparables. Logged as agent:forecaster. */

@@ -1,5 +1,32 @@
 # Changelog
 
+## Milestone 14: the Formulator researches and scores recipes (2026-12-03)
+
+- **Our real SKUs.**
+  - A new snapshot, `data/sources/skus.json` (git-ignored), holds 232 SKUs and the recipes of the top 400 products we sell, from Zaki's finance recipes.
+  - The Formulator uses our SKUs first, at the median portion our recipes in the category use: for example, 15 g Signature beans, 130 ml milk and 65 g pistachio in a cold drink.
+  - It never treats a finished item (a sandwich counted per piece) or a retail pack as a flavour. Without the file, it uses the sample ingredient list, labelled.
+- **Up to three recipes, each scored:**
+  - "Ready now" uses only what we stock.
+  - "Full flavour" includes new ingredients, marked "to source".
+  - "Signature" adds a visible finish.
+  - Impact covers flavours delivered, the persona, margin headroom and a visible finish. Ease covers new ingredients, suppliers and equipment, and seconds at the station. The reasons behind each score are shown.
+- **Recommendation:**
+  - Cost is checked against Finance's limit: the top of the price band less VAT, at the minimum margin. An option over it is never recommended while another is inside.
+  - The recommendation always comes with the case against.
+  - The persona comes from Scout's card, or is matched now for ideas carded before milestone 13.
+- **Prep method:** each recipe has a step-by-step method, as a template. Quality sets the standards and food-safety temperatures.
+- **Applying:**
+  - The Launch Owner applies any recipe with one of its prices, or keeps today's price.
+  - The method is saved on the Spec (`prepMethod`) for the standards and the Training pack.
+  - The log notes when the owner didn't take the recommended recipe.
+- **Recipe research:** the owner can ask for cited recipe research on the web, using the milestone 13 research module. It's costed and logged.
+- 208 tests passing (7 new), type check and `npm run build` clean. Checked in the browser on L-010 (Iced Pistachio Latte) with real SKUs, and on L-011 with sample data. Demo data restored afterwards.
+- **Caveat: costs.**
+  - Zaki has no purchase prices. Only 6 of the 232 SKUs have a cost, and those are supermarket shelf prices (milk, coconut milk, honey, Lotus spread, mayonnaise, lemon).
+  - Every other cost is the sample cost or an estimate. The card says which, and the case against says Finance must confirm them before Spec lock.
+  - Suppliers aren't readable through Zaki. Equipment is still a sample list.
+
 ## Milestone 13: Scout and Forecaster on real data (2026-12-03)
 
 - **Data sources.**

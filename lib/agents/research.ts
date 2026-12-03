@@ -143,6 +143,19 @@ export function ideaResearchRequest(idea: Idea): SearchRequest {
   };
 }
 
+export function recipeResearchRequest(launch: Launch): SearchRequest {
+  return {
+    system: `You are the Formulator agent's researcher for Cilantro, a café chain in Egypt. ${RULES} You never choose the recipe or the price: the Launch Owner does.`,
+    prompt: [
+      `Product: ${launch.name} (${CATEGORY_LABEL[launch.category].toLowerCase()}).`,
+      launch.spec.ingredients.length ? `Draft recipe: ${launch.spec.ingredients.map((i) => `${i.qty} ${i.unit} ${i.name}`).join(", ")}.` : "",
+      "Find how cafés and recipe developers make this product: typical ingredients and portions, preparation steps, and what makes a version stand out. Prefer versions a busy café counter can make in under two minutes. Note anything that needs special equipment.",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
 export function forecastResearchRequest(launch: Launch): SearchRequest {
   return {
     system: `You are the Forecaster agent's researcher for Cilantro, a café chain in Egypt. ${RULES} You never set the forecast: the Launch Owner applies it.`,

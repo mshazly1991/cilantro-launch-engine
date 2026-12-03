@@ -168,6 +168,20 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
   - Research recipes online and cite them.
   - Write the step-by-step preparation method, which feeds the standards and the Training pack.
 - **Never:** sets the final price, or changes the record without the Launch Owner applying it.
+- **As built (milestone 14; `lib/agents/formulator.ts`, `components/FormulatorPanel.tsx`):**
+  - **Ingredients:** the SKUs we stock come from `data/sources/skus.json` (Zaki finance recipes and supply-chain prices, git-ignored), with their real cost and the median portion our recipes in the category use. Without the file, it uses the sample ingredient list, labelled.
+  - **Up to three recipes:**
+    - "Ready now" uses only ingredients we stock. It's offered only when it still delivers at least half the flavours in the name.
+    - "Full flavour" includes every flavour, with new ingredients marked "to source".
+    - "Signature" is Full flavour plus a visible finish we stock, such as whipped cream.
+  - **Scores, with the reasons shown:**
+    - Impact: flavours delivered (50), built for the idea's persona (20), margin headroom at the Standard price (20), a visible finish (10).
+    - Ease: starts at 100, then −25 per new ingredient, −10 per new supplier, −30 per new piece of equipment, and −1 for every 4 extra seconds at the station.
+  - **Finance's cost limit:** the top of the price band less VAT, at the minimum margin. An option over it is never recommended while another is inside.
+  - **Recommendation:** the best impact plus ease, always with the case against (the runner-up's advantages, new items, a missing persona, sample costs).
+  - **Prep method:** a step-by-step method from the recipe. It's a template: Quality sets the standards and any food-safety temperatures.
+  - **Applying:** the owner applies any recipe with one of its three prices (or keeps today's). The method goes on the Spec (`prepMethod`) for the standards and the Training pack. The log notes when the owner chose a recipe other than the recommended one.
+  - **Research:** the owner can ask for cited recipe research on the web (Claude web search; costed and logged). Without Claude it says so.
 
 ### 4. Forecaster – Level 1 · milestone 13
 - **Outcome:** a forecast of total sales (units and EGP, per store per day and in total) and of **materials**: units × recipe, giving the quantity of each ingredient for the pilot and for rollout.

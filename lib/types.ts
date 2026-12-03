@@ -68,6 +68,8 @@ export interface Spec {
   targetCustomer?: string;
   /** Extra prep time this item adds at the station, in seconds. Checked by the Ops capacity agent. */
   prepSeconds?: number;
+  /** Step-by-step preparation method (milestone 14): feeds the standards and the Training pack. */
+  prepMethod?: string[];
 }
 
 export type ThresholdMetric =
@@ -312,14 +314,52 @@ export interface ScoutCard {
 }
 
 /** Formulator agent's draft (Design, Level 1). The Launch Owner applies it and picks the price; the agent never sets it. */
-export interface FormulatorDraft {
+export type PriceOption = { label: string; priceEgp: number; marginPct: number; inBand: boolean };
+
+/** A score out of 100 with the reasons behind it, so the owner can see how it was worked out. */
+export interface Score {
+  score: number;
+  reasons: string[];
+}
+
+/** One candidate recipe the Formulator scored (milestone 14). */
+export interface RecipeOption {
+  label: string;
+  /** One line on what makes this option different. */
+  summary: string;
   ingredients: Ingredient[];
   equipment: Equipment[];
   prepSeconds: number;
   costEgp: number;
-  priceOptions: { label: string; priceEgp: number; marginPct: number; inBand: boolean }[];
+  /** Cost per unit stays at or under Finance's limit for the category. */
+  withinCostLimit: boolean;
+  priceOptions: PriceOption[];
+  impact: Score;
+  ease: Score;
+  /** New ingredients, suppliers and equipment: each one counts toward the tier. */
+  newItems: string[];
+  prepMethod: string[];
+}
+
+export interface FormulatorDraft {
+  /** The recommended recipe (kept at the top level so older drafts still read). */
+  ingredients: Ingredient[];
+  equipment: Equipment[];
+  prepSeconds: number;
+  costEgp: number;
+  priceOptions: PriceOption[];
   notes: string[];
   source: string;
+  /** Milestone 14: the scored candidates, which one the Formulator recommends, and the case against it. */
+  recipeOptions?: RecipeOption[];
+  recommended?: number;
+  caseAgainst?: string[];
+  /** Finance's limit: the most a unit may cost and still make the minimum margin at the top of the price band. */
+  costLimit?: { maxEgp: number; source: string };
+  /** Who the recipe is built for (the idea's persona). */
+  persona?: { name: string; why: string; source: string };
+  prepMethod?: string[];
+  research?: WebResearch;
   preparedBy: "agent:formulator";
   recordVersion: number;
   generatedAt: string;

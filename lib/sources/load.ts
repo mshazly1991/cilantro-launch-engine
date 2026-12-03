@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { PersonaFile, Sources, ZakiSnapshot } from "@/lib/sources/types";
+import type { PersonaFile, SkuFile, Sources, ZakiSnapshot } from "@/lib/sources/types";
 
 const dir = () => path.join(process.cwd(), "data", "sources");
 
@@ -31,6 +31,9 @@ const isZaki = (x: unknown): x is ZakiSnapshot =>
 const isPersonas = (x: unknown): x is PersonaFile =>
   !!x && typeof x === "object" && Array.isArray((x as PersonaFile).personas) && typeof (x as PersonaFile).source === "string";
 
+const isSkus = (x: unknown): x is SkuFile =>
+  !!x && typeof x === "object" && Array.isArray((x as SkuFile).skus) && Array.isArray((x as SkuFile).recipes) && typeof (x as SkuFile).source === "string";
+
 export function loadSources(): Sources {
-  return { sales: readJson("zaki-snapshot.json", isZaki), personas: readJson("personas.json", isPersonas) };
+  return { sales: readJson("zaki-snapshot.json", isZaki), personas: readJson("personas.json", isPersonas), skus: readJson("skus.json", isSkus) };
 }

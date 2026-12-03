@@ -139,6 +139,47 @@ export function storeCount(sources: Sources, sampleStores: number): { n: number;
   return sources.sales ? { n: sources.sales.storeCount, source: salesLabel(sources.sales, "trading branches") } : { n: sampleStores, source: "Store list – sample data" };
 }
 
+// ---------- SKUs and recipes (milestone 14) ----------
+
+export type Sku = NonNullable<Sources["skus"]>["skus"][number];
+
+/** "Zaki finance recipes … (prices as of 30 Nov 2026)". */
+export function skuLabel(sources: Sources): string | undefined {
+  const f = sources.skus;
+  if (!f) return undefined;
+  const d = f.priceAsOf;
+  return d ? `${f.source} (prices as of ${Number(d.slice(8, 10))} ${MONTH[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)})` : f.source;
+}
+
+const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+
+/**
+ * The SKU we already stock for a word ("pistachio" → "Pistachio Sauce"): a whole-word match in its name, preferring
+ * SKUs used in this category, then in more products, then with a known cost. Undefined without the SKU snapshot.
+ */
+export function findSku(sources: Sources, word: string, category?: Category, exclude: string[] = []): Sku | undefined {
+  const w = word.toLowerCase();
+  const hits = (sources.skus?.skus ?? []).filter((s) => {
+    const ws = wordsOf(s.name);
+    return ws.includes(w) && !exclude.some((x) => ws.includes(x));
+  });
+  return hits.sort(
+    (a, b) =>
+      Number(!!category && b.categories.includes(category)) - Number(!!category && a.categories.includes(category)) ||
+      b.usedInProducts - a.usedInProducts ||
+      Number(b.costEgpPerRecipeUnit !== null) - Number(a.costEgpPerRecipeUnit !== null),
+  )[0];
+}
+
+/** How much of a SKU our recipes in this category use per item (median), with how many recipes it's based on. */
+export function typicalQty(sources: Sources, skuName: string, category: Category): { qty: number; unit: string; recipes: number } | undefined {
+  const lines = (sources.skus?.recipes ?? [])
+    .filter((r) => r.category === category)
+    .flatMap((r) => r.lines.filter((l) => l.sku === skuName && l.qty > 0));
+  if (!lines.length) return undefined;
+  return { qty: Math.round(median(lines.map((l) => l.qty)) * 100) / 100, unit: lines[0].unit, recipes: lines.length };
+}
+
 const tokens = (s: string) => s.toLowerCase().split(/[^a-z؀-ۿ]+/).filter((w) => w.length > 2);
 
 /** Words too general to say who an idea is for (serving style, "new", "menu"). */

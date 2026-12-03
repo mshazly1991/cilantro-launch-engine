@@ -57,8 +57,28 @@ export interface PersonaFile {
   notes: string[];
 }
 
+/** data/sources/skus.json: ingredients we already stock, with cost, and the recipes of products we sell (milestone 14). */
+export interface SkuFile {
+  source: string;
+  pulledAt: string;
+  priceAsOf: string | null;
+  skus: {
+    code: string | null;
+    name: string;
+    recipeUnit: string;
+    costEgpPerRecipeUnit: number | null;
+    priceDate: string | null;
+    supplier: string | null;
+    usedInProducts: number;
+    categories: Category[];
+  }[];
+  recipes: { product: string; category: Category | null; lines: { sku: string; qty: number; unit: string }[] }[];
+  notes: string[];
+}
+
 /** What the agents get: the snapshots that exist on this machine. */
 export interface Sources {
   sales?: ZakiSnapshot;
   personas?: PersonaFile;
+  skus?: SkuFile;
 }
