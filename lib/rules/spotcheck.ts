@@ -16,17 +16,34 @@ export const AGENT_LEVELS: Record<string, number> = {
   finance: 3,
   capacity: 3,
   readout: 3,
+  guardian: 3,
+  setup: 2,
   brief: 1,
   portfolio: 1,
+  scout: 1,
+  formulator: 1,
+  forecaster: 1,
+  studio: 1,
+  copilot: 1,
+  assistant: 1,
 };
 
+/** Every agent that writes to the audit log, so the spot-check covers all of them (milestone 13). */
 export const AGENT_LABEL: Record<string, string> = {
   tiering: "Tiering agent",
   finance: "Finance agent",
   capacity: "Ops capacity agent",
   readout: "Pilot Analyst",
+  guardian: "Guardian agent",
+  setup: "Setup agent",
   brief: "Brief agent",
   portfolio: "Portfolio agent",
+  scout: "Scout agent",
+  formulator: "Formulator agent",
+  forecaster: "Forecaster agent",
+  studio: "Studio agent",
+  copilot: "Station copilot",
+  assistant: "Launch Engine assistant",
 };
 
 export const LEVEL_LABEL: Record<number, string> = { 1: "Level 1 · draft only", 2: "Level 2 · act after approval", 3: "Level 3 · act and report" };

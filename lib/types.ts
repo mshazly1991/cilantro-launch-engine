@@ -261,6 +261,26 @@ export interface SourcedText {
   source: string;
 }
 
+/** One cited web finding (milestone 13). Never shown without its link and date. */
+export interface ResearchFinding {
+  text: string;
+  title: string;
+  url: string;
+  /** Publication or page date when the page gives one, else the date it was read. */
+  date: string;
+}
+
+/** A web research run by an agent: what it found, when, and what it cost (logged with aiUsage). */
+export interface WebResearch {
+  findings: ResearchFinding[];
+  /** One or two sentences on what the findings add up to, citing only the findings. */
+  summary: string;
+  at: string;
+  model: string;
+  costUsd: number;
+  askedBy: string;
+}
+
 /** Scout agent's card for an idea (Level 1, draft only). It ranks; the council picks. */
 export interface ScoutCard {
   whyNow: string;
@@ -271,6 +291,16 @@ export interface ScoutCard {
   marginRangePct: { low: number; high: number; source: string };
   caseAgainst: string[];
   cannibalisationRisk: { level: "low" | "medium" | "high"; text: string; source: string };
+  /**
+   * Milestone 13: what it could add to gross profit per month if rolled out to every store, after cannibalisation.
+   * The ranking uses the middle of this range.
+   */
+  grossProfit?: { lowEgp: number; highEgp: number; midEgp: number; method: string; source: string };
+  /** The persona it's most for, from the persona artifact; missing when nobody clearly wants it or personas aren't connected. */
+  persona?: { id: string; name: string; why: string; source: string };
+  /** Cited web research, run on request. Kept when the card's numbers are rebuilt. */
+  research?: WebResearch;
+  /** Score for the ranking: thousand EGP of net gross profit per month (milestone 13). */
   score: number;
   rank: number;
   rankReasons: string[];
@@ -302,10 +332,26 @@ export interface ForecastDraft {
   unitsPerStorePerDay: number;
   low: number;
   high: number;
-  comparables: { launchId: string; name: string; units: number; basis: string }[];
+  /** launchId is missing for a product from Zaki (a real item on the till, not a launch in this app). */
+  comparables: { launchId?: string; name: string; units: number; basis: string }[];
   adjustments: { label: string; pct: number }[];
   method: string;
   source: string;
+  /** Milestone 13: total sales for the pilot and a month on every store, net of VAT. */
+  totals?: {
+    pilotStores: number;
+    pilotDays: number;
+    pilotUnits: number;
+    pilotNetSalesEgp: number;
+    rolloutStores: number;
+    monthlyUnits: number;
+    monthlyNetSalesEgp: number;
+    source: string;
+  };
+  /** Milestone 13: units × recipe, per ingredient, for the pilot and a month of rollout. */
+  materials?: { ingredient: string; unit: string; perUnit: number; pilotQty: number; monthlyQty: number; isNew: boolean }[];
+  /** Cited web research on similar launches elsewhere, run on request. */
+  research?: WebResearch;
   preparedBy: "agent:forecaster";
   recordVersion: number;
   generatedAt: string;
@@ -504,6 +550,8 @@ export interface AiUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** Web searches billed on this call (agent research). */
+  webSearches?: number;
   costUsd: number;
 }
 

@@ -78,6 +78,7 @@ import type { Idea, IdeaSource } from "@/lib/types";
 import {
   canCloseCouncil,
   canPickIdea,
+  canResearchIdea,
   canSubmitIdea,
   councilMonthOf,
   isPickable,
@@ -91,6 +92,18 @@ import { budgetUsedEgp } from "@/lib/rules/budget";
 import { canEditSpec } from "@/lib/rules/permissions";
 import { draftFormulation } from "@/lib/agents/formulator";
 import { draftForecast } from "@/lib/agents/forecaster";
+import { loadSources } from "@/lib/sources/load";
+import {
+  forecastResearchRequest,
+  ideaResearchRequest,
+  searchWebWithClaude,
+  toFindings,
+  type SearchReply,
+  type SearchRequest,
+  type SearchWeb,
+} from "@/lib/agents/research";
+import { aiConnected } from "@/lib/agents/claude";
+import type { WebResearch } from "@/lib/types";
 import { draftStudio } from "@/lib/agents/studio";
 import { answer, findLaunch as findLaunchForQuestion, type AssistantAnswer, type AssistantDeps } from "@/lib/agents/assistant";
 import { spentOn, toAiUsage, usd } from "@/lib/rules/aiCost";
@@ -1825,14 +1838,22 @@ export function getCouncilFacts() {
  */
 function scoutIdeas(d: Db) {
   const ideas = (d.ideas ?? []).filter(isPickable);
-  const ctx = { launches: d.launches, bands: d.limits.categories, freeMenuSlots: freeMenuSlots(d), today: todayIso() };
+  const ctx = {
+    launches: d.launches,
+    bands: d.limits.categories,
+    freeMenuSlots: freeMenuSlots(d),
+    today: todayIso(),
+    sources: loadSources(),
+    sampleStoreCount: d.stores.length,
+  };
   const ranked = rankCards(ideas.map((i) => ({ id: i.id, idea: i, card: buildCard(i, ctx) })));
   const before = ideas.filter((i) => i.scoutCard).sort((a, b) => a.scoutCard!.rank - b.scoutCard!.rank).map((i) => i.id).join(",");
   const at = nowIso();
   for (const r of ranked) {
     const prev = r.idea.scoutCard;
     const keepAi = prev?.source === "ai" ? { whyNow: prev.whyNow, source: prev.source, model: prev.model } : {};
-    r.idea.scoutCard = { ...r.card, ...keepAi, rank: r.rank, rankReasons: r.rankReasons, generatedAt: prev?.generatedAt ?? at };
+    const keepResearch = prev?.research ? { research: prev.research } : {};
+    r.idea.scoutCard = { ...r.card, ...keepAi, ...keepResearch, rank: r.rank, rankReasons: r.rankReasons, generatedAt: prev?.generatedAt ?? at };
     if (!prev) {
       d.audit.push(
         event({
@@ -1850,7 +1871,9 @@ function scoutIdeas(d: Db) {
       event({
         actor: "agent:scout",
         action: "Ranked the Idea Inbox",
-        details: ranked.map((r) => `${r.rank}. ${r.idea.title} (score ${r.card.score})`).join("; "),
+        details: ranked
+          .map((r) => `${r.rank}. ${r.idea.title} (${r.card.grossProfit ? `about EGP ${r.card.score}k gross profit a month` : "no gross-profit estimate: no category yet"})`)
+          .join("; "),
       }),
     );
   }
@@ -1976,6 +1999,102 @@ export function pickIdea(user: User, ideaId: string, input: PickInput): Launch {
   return launch;
 }
 
+// ---------- Web research (milestone 13): on request, cited, costed ----------
+
+/** Research runs in progress, by idea or launch: one at a time each, so a double click can't pay twice. */
+const researchBusy: Set<string> = ((g as { __researchBusy?: Set<string> }).__researchBusy ??= new Set());
+
+export interface ResearchDeps {
+  search?: SearchWeb;
+  connected?: boolean;
+}
+
+export interface ResearchOutcome {
+  ok: boolean;
+  message: string;
+}
+
+/** Runs one research request and logs it with its cost, whatever the result. Returns the research to keep, if any. */
+async function runResearch(
+  user: User,
+  key: string,
+  req: SearchRequest,
+  log: { actor: "agent:scout" | "agent:forecaster"; ideaId?: string; launchId?: string; recordVersion?: number; what: string },
+  deps: ResearchDeps,
+): Promise<{ research?: WebResearch; outcome: ResearchOutcome }> {
+  const connected = deps.connected ?? aiConnected();
+  if (!connected) return { outcome: { ok: false, message: "Web research needs Claude, and AI isn't connected. Nothing was invented in its place." } };
+  if (researchBusy.has(key)) return { outcome: { ok: false, message: "Research is already running for this. Wait for it to finish." } };
+  researchBusy.add(key);
+  let reply: SearchReply;
+  try {
+    reply = await (deps.search ?? searchWebWithClaude)(req);
+  } finally {
+    researchBusy.delete(key);
+  }
+  const at = nowIso();
+  const usage = reply.usage ? toAiUsage(user.id, reply.model, reply.usage) : undefined;
+  const { findings, summary } = reply.ok ? toFindings(reply, todayIso()) : { findings: [], summary: "" };
+  const research: WebResearch | undefined = findings.length
+    ? { findings, summary, at, model: reply.model, costUsd: usage?.costUsd ?? 0, askedBy: user.id }
+    : undefined;
+  const result = research
+    ? `${findings.length} cited finding${findings.length === 1 ? "" : "s"}.`
+    : reply.ok
+      ? "No cited findings, so nothing was added."
+      : `No research: ${reply.error ?? "unknown error"}.`;
+  const cost = usage ? ` Cost ${usd(usage.costUsd)} (${reply.model}, ${usage.webSearches ?? 0} searches, ${usage.inputTokens} in / ${usage.outputTokens} out incl. thinking).` : "";
+  const d = db();
+  d.audit.push(
+    event({
+      actor: log.actor,
+      action: "Researched the web",
+      ideaId: log.ideaId,
+      launchId: log.launchId,
+      recordVersion: log.recordVersion,
+      details: `Asked by ${user.name} for ${log.what}. ${result}${cost}${research ? ` Sources: ${findings.map((f) => f.url).join("; ")}` : ""}`,
+      ...(usage ? { aiUsage: usage } : {}),
+    }),
+  );
+  save(d);
+  return { research, outcome: { ok: !!research, message: result } };
+}
+
+/** Scout researches an idea on the web (trends worldwide and in Egypt, online buzz, similar launches). */
+export async function researchIdea(ideaId: string, user: User, deps: ResearchDeps = {}): Promise<ResearchOutcome> {
+  const d = db();
+  const idea = d.ideas?.find((i) => i.id === ideaId);
+  if (!idea) throw new Error(`Idea ${ideaId} not found`);
+  const allowed = canResearchIdea(user, idea);
+  if (!allowed.ok) throw new Error(allowed.why);
+  const { research, outcome } = await runResearch(user, `idea:${ideaId}`, ideaResearchRequest(idea), { actor: "agent:scout", ideaId, what: idea.title }, deps);
+  if (research && idea.scoutCard) {
+    idea.scoutCard = { ...idea.scoutCard, research };
+    save(db());
+  }
+  return outcome;
+}
+
+/** Forecaster researches how similar launches did elsewhere. The Launch Owner asks, as for the forecast itself. */
+export async function researchForecast(launchId: string, user: User, deps: ResearchDeps = {}): Promise<ResearchOutcome> {
+  const d = db();
+  const launch = findLaunch(d, launchId);
+  designAgentAllowed(user, launch);
+  if (!launch.forecastDraft) throw new Error("Ask the Forecaster for an estimate first.");
+  const { research, outcome } = await runResearch(
+    user,
+    `launch:${launchId}`,
+    forecastResearchRequest(launch),
+    { actor: "agent:forecaster", launchId, recordVersion: launch.version, what: `${launch.name} (${launch.id})` },
+    deps,
+  );
+  if (research && launch.forecastDraft) {
+    launch.forecastDraft = { ...launch.forecastDraft, research };
+    save(db());
+  }
+  return outcome;
+}
+
 // ---------- "Waiting for you" (milestone 10): computed from the records, never stored ----------
 
 /** Every item waiting for this person, oldest first. Same rules as the assistant's answer. */
@@ -2084,15 +2203,23 @@ export function askForecaster(launchId: string, user: User) {
   const d = db();
   const launch = findLaunch(d, launchId);
   designAgentAllowed(user, launch);
-  const draft = draftForecast(launch, d.launches, d.limits.categories[launch.category].minMarginPct, todayIso());
-  launch.forecastDraft = { ...draft, generatedAt: nowIso() };
+  const draft = draftForecast(launch, d.launches, d.limits.categories[launch.category].minMarginPct, todayIso(), {
+    sources: loadSources(),
+    sampleStoreCount: d.stores.length,
+  });
+  const research = launch.forecastDraft?.research;
+  launch.forecastDraft = { ...draft, ...(research ? { research } : {}), generatedAt: nowIso() };
+  const t = draft.totals;
+  const totalsText = t
+    ? ` Pilot: ${t.pilotUnits.toLocaleString("en-US")} units, ${egp(t.pilotNetSalesEgp)} net sales. A month on ${t.rolloutStores} stores: ${t.monthlyUnits.toLocaleString("en-US")} units, ${egp(t.monthlyNetSalesEgp)}.`
+    : "";
   d.audit.push(
     event({
       actor: "agent:forecaster",
       action: "Drafted a forecast",
       launchId,
       recordVersion: launch.version,
-      details: `Asked by ${user.name}. ${draft.unitsPerStorePerDay} units per store per day (range ${draft.low}–${draft.high}). ${draft.method} Source: ${draft.source}.`,
+      details: `Asked by ${user.name}. ${draft.unitsPerStorePerDay} units per store per day (range ${draft.low}–${draft.high}).${totalsText} ${draft.method} Source: ${draft.source}.`,
     }),
   );
   save(d);

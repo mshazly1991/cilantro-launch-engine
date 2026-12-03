@@ -16,6 +16,8 @@ import {
   applyFormulation,
   askForecaster,
   applyForecast,
+  researchIdea,
+  researchForecast,
   generateStudioBrief,
   decideStudioBrief,
   askAssistant,
@@ -144,6 +146,28 @@ export async function pickIdeaAction(ideaId: string, formData: FormData) {
   revalidatePath("/ideas");
   revalidatePath("/");
   redirect(`/launches/${launch.id}`);
+}
+
+// ---------- Web research (milestone 13): returns a message for the button to show ----------
+
+export async function researchIdeaAction(ideaId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const r = await researchIdea(ideaId, await getCurrentUser());
+    revalidatePath("/ideas");
+    return r;
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Something went wrong." };
+  }
+}
+
+export async function researchForecastAction(launchId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const r = await researchForecast(launchId, await getCurrentUser());
+    done(launchId);
+    return r;
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Something went wrong." };
+  }
 }
 
 // ---------- Design agents (milestone 7) ----------

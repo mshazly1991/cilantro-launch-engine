@@ -1,5 +1,40 @@
 # Changelog
 
+## Milestone 13: Scout and Forecaster on real data (2026-12-03)
+
+- **Data sources.**
+  - New `lib/sources/` reads two snapshots from `data/sources/`, which is git-ignored, so company data never reaches GitHub:
+    - Zaki POS sales, trends and complaints: 83 trading stores, 4 Sep–2 Dec 2026.
+    - The Cilantro Customer Personas 2026 artifact: six personas, as of 3 Nov 2026.
+  - When a snapshot is missing, each number falls back to sample data, labelled as such.
+  - The Zaki figures are labelled "Zaki POS warehouse query (not a certified metric)" because they come from our own SQL on Zaki tables, not registered metrics.
+  - Size and decaf lines are combined into one product, and items launched mid-window are rated over the days they were actually on sale.
+- **Scout ranks by gross profit:** about EGP k per month across every store, net of VAT and of what the idea takes from items we already sell.
+  - Cannibalisation share: 70% for a look-alike, 50% for a crowded category, 25% for one live item, 10% otherwise.
+  - The card shows the range, the middle, the method and each source.
+  - It adds the persona the idea is most for (a keyword match; never a category alone or a generic word), dated Zaki trends, and category complaints.
+  - An idea with no category gets no gross-profit estimate and ranks last; nothing is invented.
+- **Forecaster:**
+  - Uses recent Zaki launches as comparables. When real sales exist, another launch's untested forecast is left out.
+  - Adds total sales (the pilot as designed, and a month on all stores, net of VAT) and a materials list: recipe × units, with new ingredients marked.
+- **Web research, on request:**
+  - Scout (council and CEO) and the Forecaster (Launch Owner) can ask Claude to search the web.
+  - Only cited sentences become findings, each with its link and date.
+  - Each run is logged with its cost, including USD 0.01 per search.
+  - Without Claude it says so and adds nothing.
+- **Spot-check** now lists every agent that writes to the log: Scout, Formulator, Forecaster, Studio, Guardian, Setup, the Station copilot and the assistant.
+- 201 tests passing (16 new), type check and `npm run build` clean.
+- Checked in the browser: Idea Inbox ranking, gross profit, personas and complaints; the forecast's totals and materials; the research button without AI.
+- **Not tested against the live Claude API:** there's no `ANTHROPIC_API_KEY` on this machine.
+- **CEO decisions recorded** in `docs/agents.md` and `docs/build-plan.md`, for milestones 15 and 16:
+  - Complaints misses are overridden by Quality or Ops Excellence up to 10%, the CEO beyond 10%, never over a food-safety veto.
+  - Studio draws AI visuals with Claude (vector only; photos stay as shot briefs).
+  - The Pilot Analyst recommends, the Experiment Lead verifies, and the council decides. CLAUDE.md needs no change for this.
+- **Caveats to know:**
+  - New cold drinks really sell about 0.2–0.5 units per store per day. Many "launches" are canned or size variants, so Scout's numbers for cold drinks are low and honest.
+  - The trends include the season (summer vs autumn).
+  - Persona shares cover app, delivery and QR orders only, not walk-ins.
+
 ## Milestone 12: the assistant thinks, with a cost cap (2026-12-03)
 
 - "Ask the Launch Engine" sends open questions to Claude with adaptive thinking, at high effort. Claude works over a richer role-scoped picture: every launch's stage, tier, price, margin, next gate, Finance and capacity status and open flags; the viewer's "Waiting for you" list; and the launch in focus. It's told to lead with the answer, name the facts it used, and give the strongest point against any recommendation. "What's waiting for me?" and "Why is this blocked?" stay rule-based and free.

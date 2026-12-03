@@ -192,15 +192,17 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
   - Meta, TikTok, internal channels, app visuals and Talabat visuals;
   - beauty shots, ad shots, digital and menu-board shots;
   - copy, captions and the tagline.
-- **AI images when possible:** an image-generation service makes draft images from the shot briefs. Otherwise the shot briefs go to a photographer.
+- **AI images when possible, with Claude (CEO, 2026-12-03):** Claude draws vector visuals (SVG) in Cilantro colours and type: menu-board and digital-board layouts, social and app/Talabat tiles, story frames. Claude can't make photographs, so beauty and ad shots stay as shot briefs for a photographer (or a photo-generation service added later).
 - **Guardrails:** stick to the Cilantro design system (colours, type, tone).
 - **Never:** publishes. Everything customer-facing needs Marcom's approval (integrity rule 3). AI images are tagged "AI draft".
 
 ### 10. Pilot Analyst – Level 3 daily, Level 1 memo · milestone 16
 - **New pass mark:** each locked pilot target counts as met at **85%** of its value (units and attachment ≥ 85% of target), replacing today's 95% for units. It's a Rules-page value.
-- **Margin and complaints:** still strict pass/fail. A miss can be accepted by override: **Finance up to 10%** below the line, **the CEO beyond 10%**. Each override needs a written reason and is logged.
+- **Margin and complaints:** still strict pass/fail. A miss can be accepted by override, each with a written reason and logged:
+  - **Margin:** Finance up to 10% below the line, the CEO beyond 10%.
+  - **Complaints (CEO, 2026-12-03):** Quality or Ops Excellence up to 10% above the line, the CEO beyond 10%. It never touches a Quality food-safety veto, which no one overrules (integrity rule 9).
 - **Outcome:** a clear recommendation (Scale, Iterate or Stop) with the case against.
-- **Still never decides.** The council decides at Gate 3 (integrity rules 3 and 4), unless the CEO changes CLAUDE.md.
+- **Recommends; a person verifies (CEO, 2026-12-03):** the Experiment Lead verifies the recommendation (numbers, pass marks, case against) before it goes to the council, and the verification is logged. The council still decides at Gate 3. This matches CLAUDE.md as it stands (integrity rules 1, 3 and 4), so no change to it is needed.
 
 ### 11. Guardian – Level 3 for flags, Level 1 for analysis · milestone 16
 - **Outcome:** for each complaint flag:
@@ -222,6 +224,7 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
   - **Logged:** every audit event for a Claude call carries `aiUsage` (who, model, tokens, USD), including refused or cut-off answers that were still billed.
   - **The panel:** shows "AI today: USD x of USD y" and each answer's cost.
 
-### Open points
-- **Complaints override:** the Finance 10% / CEO override clearly fits margin. Should a complaints miss instead be overridden by Quality and Ops (with the CEO beyond 10%)?
-- **Image and video service:** which provider, once the image-generation step is built.
+### Decided (CEO, 2026-12-03)
+- **Complaints override:** Quality or Ops Excellence up to 10%, the CEO beyond; never over a food-safety veto.
+- **Image service:** Claude, for vector visuals; photographs stay as shot briefs.
+- **Pilot Analyst:** recommends; the Experiment Lead verifies; the council decides.

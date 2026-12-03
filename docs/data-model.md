@@ -30,7 +30,7 @@ TypeScript types live in `lib/types.ts`. MVP storage: JSON / in-memory via `lib/
 | priceEgp | number? | the submitter's rough menu price; the council sets a working price at the pick if missing |
 | needs | `{ newEquipment?, newIngredient?, newCategory? }?` | what the submitter thinks it needs; Scout's provisional tier uses the real tier rules on these |
 | promptKey | string? | portfolio prompts only, so each is raised once |
-| scoutCard | `{ whyNow, evidence: { text, source }[], provisionalTier: 1 \| 2 \| 3, provisionalTierReasons, salesRange: { low, high, unit, source }, marginRangePct: { low, high, source }, caseAgainst: string[], cannibalisationRisk: { level, text, source }, score, rank, rankReasons, preparedBy: 'agent:scout', source: 'ai' \| 'template', generatedAt }?` | AI draft; every number carries its source ("POS – sample data", later "Zaki certified metric") |
+| scoutCard | `{ whyNow, evidence: { text, source }[], provisionalTier: 1 \| 2 \| 3, provisionalTierReasons, salesRange: { low, high, unit, source }, marginRangePct: { low, high, source }, caseAgainst: string[], cannibalisationRisk: { level, text, source }, grossProfit?: { lowEgp, highEgp, midEgp, method, source }, persona?: { id, name, why, source }, research?: WebResearch, score, rank, rankReasons, preparedBy: 'agent:scout', source: 'ai' \| 'template', generatedAt }?` | AI draft; every number carries its source ("POS – sample data", or "Zaki POS warehouse query (not a certified metric) … (pulled d Mon yyyy)"). Since milestone 13, `score` = thousand EGP of net gross profit per month (0 with no category); `research` is kept when the card is rebuilt |
 | status | 'open' \| 'picked' \| 'carried_over' | unpicked ideas carry over to the next monthly council |
 | councilMonth | string? | 'YYYY-MM' of the council that reviewed it |
 | pick | `{ ownerId, reason, decidedBy, role, at, budgetLeftEgp, freeMenuSlots }?` | the council's pick; a written reason is required |
@@ -40,7 +40,11 @@ Launch gets a required **ideaId** linking back to its picked idea (milestone 7).
 
 Launch also gets the milestone 7 agent drafts, each prepared by an agent and applied or approved by a person:
 - **formulatorDraft:** `{ ingredients, equipment, prepSeconds, costEgp, priceOptions: { label, priceEgp, marginPct, inBand }[], notes, source, preparedBy: 'agent:formulator', recordVersion, generatedAt, appliedAt?, appliedBy? }`. The Launch Owner applies it and chooses the price (or keeps today's).
-- **forecastDraft:** `{ unitsPerStorePerDay, low, high, comparables: { launchId, name, units, basis }[], adjustments: { label, pct }[], method, source, preparedBy: 'agent:forecaster', recordVersion, generatedAt, appliedAt?, appliedBy? }`.
+- **forecastDraft:** `{ unitsPerStorePerDay, low, high, comparables: { launchId?, name, units, basis }[], adjustments: { label, pct }[], method, source, totals?: { pilotStores, pilotDays, pilotUnits, pilotNetSalesEgp, rolloutStores, monthlyUnits, monthlyNetSalesEgp, source }, materials?: { ingredient, unit, perUnit, pilotQty, monthlyQty, isNew }[], research?: WebResearch, preparedBy: 'agent:forecaster', recordVersion, generatedAt, appliedAt?, appliedBy? }`. A comparable without `launchId` is a real product from Zaki.
+- **WebResearch (milestone 13):** `{ findings: { text, title, url, date }[], summary, at, model, costUsd, askedBy }`. Only cited sentences become findings. The run is an AuditEvent with `aiUsage` (tokens plus `webSearches`).
+
+## Source snapshots (milestone 13, files, not in the database)
+`data/sources/zaki-snapshot.json` (`ZakiSnapshot`: categories with 6 months and a 3-month trend, products with units per store per day, average price and first-sold date, complaints by category and product) and `data/sources/personas.json` (`PersonaFile`: personas with share, needs, occasions, favourite categories and keywords). Both are git-ignored; types in `lib/sources/types.ts`. Missing files mean "not connected": agents fall back to labelled sample data.
 - **studioBrief:** `{ content, source: 'ai' | 'template', model?, preparedBy: 'agent:studio', marcomDraftNumber, recordVersion, draftNumber, generatedAt, status: 'draft' | 'approved' | 'changes_requested', decidedBy?, decidedAt?, note? }`. Marcom approves it.
 
 Audit events can carry an **ideaId** for Idea Inbox steps.
