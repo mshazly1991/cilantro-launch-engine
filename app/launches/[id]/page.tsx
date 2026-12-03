@@ -35,6 +35,10 @@ import { DesignAgentsCard } from "@/components/DesignAgentsCard";
 import { StudioCard } from "@/components/StudioCard";
 import { SetupCard } from "@/components/SetupCard";
 import { GuardianCard } from "@/components/GuardianCard";
+import { LAUNCH_ANCHOR } from "@/lib/rules/waiting";
+
+/** Clears the sticky header when jumped to; hidden when the card renders nothing. */
+const ANCHOR = "scroll-mt-24 empty:hidden";
 
 function NewToggle({ isNew, editable, action, label }: { isNew: boolean; editable: boolean; action: () => Promise<void>; label: string }) {
   const style = isNew ? "bg-coffee text-cream" : "bg-butter text-coffee ring-1 ring-hairline";
@@ -100,13 +104,22 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
         )}
       </div>
 
-      <GatesPanel launch={launch} user={user} ctx={ctx} menuProposal={menu.due ? menu.proposal : undefined} />
+      {/* Anchors: "Waiting for you" links straight to these cards (LAUNCH_ANCHOR in lib/rules/waiting.ts). */}
+      <div id={LAUNCH_ANCHOR.gates} className={ANCHOR}>
+        <GatesPanel launch={launch} user={user} ctx={ctx} menuProposal={menu.due ? menu.proposal : undefined} />
+      </div>
 
-      <AgentConfirmCard launch={launch} user={user} />
+      <div id={LAUNCH_ANCHOR.agents} className={ANCHOR}>
+        <AgentConfirmCard launch={launch} user={user} />
+      </div>
 
-      <CloseOutCard launch={launch} user={user} />
+      <div id={LAUNCH_ANCHOR.closeOut} className={ANCHOR}>
+        <CloseOutCard launch={launch} user={user} />
+      </div>
 
-      <GuardianCard launch={launch} user={user} />
+      <div id={LAUNCH_ANCHOR.guardian} className={ANCHOR}>
+        <GuardianCard launch={launch} user={user} />
+      </div>
 
       <MenuReviewCard launch={launch} user={user} assessment={menu} />
 
@@ -114,11 +127,17 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
 
       <NoticeCard launch={launch} user={user} />
 
-      <TeamPacksCard launch={launch} user={user} />
+      <div id={LAUNCH_ANCHOR.packs} className={ANCHOR}>
+        <TeamPacksCard launch={launch} user={user} />
+      </div>
 
-      <SetupCard launch={launch} user={user} />
+      <div id={LAUNCH_ANCHOR.setup} className={ANCHOR}>
+        <SetupCard launch={launch} user={user} />
+      </div>
 
-      <StudioCard launch={launch} user={user} />
+      <div id={LAUNCH_ANCHOR.studio} className={ANCHOR}>
+        <StudioCard launch={launch} user={user} />
+      </div>
 
       <DesignAgentsCard launch={launch} user={user} />
 
@@ -386,9 +405,13 @@ export default async function LaunchPage({ params }: { params: Promise<{ id: str
             <Source>sample data, limits set by Finance</Source>
           </Card>
 
-          <FinanceCard launch={launch} user={user} />
+          <div id={LAUNCH_ANCHOR.finance} className={ANCHOR}>
+            <FinanceCard launch={launch} user={user} />
+          </div>
 
-          <CapacityCard launch={launch} user={user} />
+          <div id={LAUNCH_ANCHOR.capacity} className={ANCHOR}>
+            <CapacityCard launch={launch} user={user} />
+          </div>
 
           <Card>
             <CardTitle aside={<Link href="/audit" className="text-[13px] font-semibold hover:underline">All</Link>}>

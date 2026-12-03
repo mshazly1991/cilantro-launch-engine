@@ -9,9 +9,8 @@ import type { Idea, Launch, User } from "@/lib/types";
 import { gateChecks, gateTitle, nextGate, requiredSeats, seatStatus, type GateContext } from "@/lib/rules/gates";
 import { GATE_STATUS_LABEL, ROLE_LABEL, STAGE_LABEL } from "@/lib/labels";
 import { financeStatus } from "@/lib/agents/finance";
-import { PACK_APPROVER, PACK_TEAM_LABEL, PACK_TEAMS, packState } from "@/lib/rules/packs";
-import { canPickIdea, isPickable } from "@/lib/rules/ideas";
-import { canDecideStudio } from "@/lib/rules/studio";
+import { isPickable } from "@/lib/rules/ideas";
+import { waitingFor } from "@/lib/rules/waiting";
 import { aiConnected, askClaude, describeError } from "@/lib/agents/claude";
 
 export interface AssistantWorld {
@@ -82,57 +81,16 @@ export function whyBlocked(l: Launch, ctx: GateContext): AssistantAnswer {
   return { intent: "blocked", text: lines.join("\n"), sources, kind: "rules" };
 }
 
-/** What the viewer's role has to act on now. */
+/** What the viewer has to act on now: the same rules as the "Waiting for you" page (lib/rules/waiting.ts). */
 export function whatsWaiting(user: User, w: AssistantWorld): AssistantAnswer {
-  const items: string[] = [];
-  const sources = new Set<string>();
   if (user.role === "admin") {
     return { intent: "waiting", text: "The Admin manages users and roles only, so no launch work waits for you.", sources: ["Users"], kind: "rules" };
   }
-  for (const l of w.launches) {
-    for (const st of Object.values(l.gates ?? {})) {
-      if (st.status !== "in_review" && st.status !== "waiting_exception") continue;
-      if (st.status === "waiting_exception" && user.role === "ceo") {
-        items.push(`- **${l.name}** (${l.id}): ${gateTitle(st.gate)} is with you as an exception.`);
-        sources.add(`${l.id} ${gateTitle(st.gate)}`);
-      } else if (st.status === "in_review" && requiredSeats(st.gate, l.tier).includes(user.role) && seatStatus(st, user.role).status === "pending") {
-        items.push(`- **${l.name}** (${l.id}): your decision at ${gateTitle(st.gate)}.`);
-        sources.add(`${l.id} ${gateTitle(st.gate)}`);
-      }
-    }
-    for (const team of PACK_TEAMS) {
-      if (PACK_APPROVER[team] === user.role && l.stage === "prepare" && packState(l, team) === "draft") {
-        items.push(`- **${l.name}** (${l.id}): approve the ${PACK_TEAM_LABEL[team]} pack.`);
-        sources.add(`${l.id} team packs`);
-      }
-    }
-    if (canDecideStudio(user, l).ok) {
-      items.push(`- **${l.name}** (${l.id}): approve the image and video brief.`);
-      sources.add(`${l.id} Studio brief`);
-    }
-    if (user.role === "finance" && financeStatus(l.financeCheck) === "block" && !l.lockedAt) {
-      items.push(`- **${l.name}** (${l.id}): the Finance agent blocked it. Only Finance can override.`);
-      sources.add(`${l.id} Finance agent result`);
-    }
-    if (user.role === "launch_owner" && l.ownerId === user.id) {
-      const g = nextGate(l);
-      const st = g && l.gates?.[g];
-      if (g && st && (st.status === "not_started" || st.status === "vetoed")) {
-        const failing = gateChecks(g, l, w.ctxFor(l)).filter((c) => !c.ok).length;
-        items.push(`- **${l.name}** (${l.id}): get it ready for ${gateTitle(g)}${failing ? ` (${failing} check${failing === 1 ? "" : "s"} still open)` : ", ready to submit"}.`);
-        sources.add(`${l.id} ${gateTitle(g)} checks`);
-      }
-    }
-  }
-  const pickable = w.ideas.filter((i) => isPickable(i) && canPickIdea(user, i).ok);
-  if (pickable.length) {
-    items.push(`- Idea Inbox: ${pickable.length} idea${pickable.length === 1 ? "" : "s"} you can pick at the monthly council.`);
-    sources.add("Idea Inbox");
-  }
+  const items = waitingFor(user, w);
   const text = items.length
-    ? [`Waiting for you as ${ROLE_LABEL[user.role]}:`, ...items].join("\n")
+    ? [`Waiting for you as ${ROLE_LABEL[user.role]} (${items.length}, oldest first; all on the Waiting for you page):`, ...items.map((i) => `- **${i.title}**. ${i.detail}`)].join("\n")
     : `Nothing is waiting for you as ${ROLE_LABEL[user.role]} right now.`;
-  return { intent: "waiting", text, sources: [...sources], kind: "rules" };
+  return { intent: "waiting", text, sources: [...new Set(items.map((i) => i.source))], kind: "rules" };
 }
 
 /** A short, role-scoped summary of the records, for Claude's context. */

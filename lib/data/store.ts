@@ -93,6 +93,7 @@ import { draftFormulation } from "@/lib/agents/formulator";
 import { draftForecast } from "@/lib/agents/forecaster";
 import { draftStudio } from "@/lib/agents/studio";
 import { answer, findLaunch as findLaunchForQuestion, type AssistantAnswer } from "@/lib/agents/assistant";
+import { waitingFor, type WaitingItem } from "@/lib/rules/waiting";
 import { approvedMarcomPack, canDecideStudio, canRequestStudio } from "@/lib/rules/studio";
 import { canApproveSetup, canRequestSetup, liveStoreIds, nextSetupStep, SETUP_SOURCE } from "@/lib/rules/setup";
 import { prepareChangeList } from "@/lib/agents/setup";
@@ -1972,6 +1973,14 @@ export function pickIdea(user: User, ideaId: string, input: PickInput): Launch {
   scoutIdeas(d);
   save(d);
   return launch;
+}
+
+// ---------- "Waiting for you" (milestone 10): computed from the records, never stored ----------
+
+/** Every item waiting for this person, oldest first. Same rules as the assistant's answer. */
+export function listWaiting(user: User): WaitingItem[] {
+  const d = db();
+  return waitingFor(user, { launches: d.launches, ideas: d.ideas ?? [], ctxFor: (l: Launch) => gateCtx(d, l) });
 }
 
 // ---------- "Ask the Launch Engine" assistant (Level 1: read and explain) ----------
