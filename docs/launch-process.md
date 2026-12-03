@@ -1,6 +1,6 @@
 # Launch process: steps, gates and who does what
 
-**Status: proposed (2026-12-03), not built yet.** This is the target operating model agreed with the CEO. `docs/workflow-and-gates.md` describes what is built today; where they differ, this document is the direction and the build plan will close the gap step by step.
+**Status: proposed (2026-12-03), not built yet; CEO decisions recorded the same day (section 6).** This is the target operating model agreed with the CEO. `docs/workflow-and-gates.md` describes what is built today; where they differ, this document is the direction and the build plan will close the gap step by step.
 
 ## 1. Accountability: three levels
 
@@ -25,6 +25,13 @@ Other roles:
 - Agent step owners report to the Domain Lead, who presents their scorecards at the monthly portfolio review. Their results move their autonomy level up or down.
 - Function heads see their people's in-full, on-time record on dotted-line tasks, as input to reviews they run themselves. An agent never judges a person's performance.
 - Sub-agents' autonomy levels stay with their function's monthly spot-check (Finance and Quality review ~10% of agent output).
+- Agents in the early steps (decided 2026-12-03):
+
+  | Agent | Dotted line (what, by when) | Solid line (how, standards, autonomy) |
+  |---|---|---|
+  | Scout | Domain Lead | Menu Team |
+  | Forecaster | Domain Lead (takes its Customer validation tasks from the Validation Lead) | Supply Chain |
+  | Portfolio agent | Domain Lead | Finance |
 
 ### Fair measurement
 
@@ -55,7 +62,7 @@ Key: **A** = agent, **H** = human. "Checked by" is never the doer (maker ≠ che
 
 ### Step 1. Find and bet (person-led)
 
-- **Step owner:** a person (open question: the Domain Lead or the head of the Menu Team).
+- **Step owner:** the Domain Lead.
 - **Starts:** continuous; the council meets monthly.
 - **Outcome KPIs:** share of picks that become hits or cheap stops; tier mix vs 60/30/10.
 - **Efficiency KPIs:** days from submission to a council decision; share of ideas with real evidence; cards ready before the council.
@@ -94,7 +101,7 @@ Key: **A** = agent, **H** = human. "Checked by" is never the doer (maker ≠ che
 - **Step owner:** Validation Lead (agent).
 - **Starts:** recipe ready.
 - **Outcome KPIs:** a validated business case: taste Good, customer test at or above the bar, forecast and pilot design ready; share of validated launches that go on to pass the pilot.
-- **Efficiency KPIs:** days from recipe ready to G1 submitted; rework rounds; human touches.
+- **Efficiency KPIs:** days from recipe ready to G1 submitted (target set after the baseline); rework rounds; human touches.
 
 | Task | Done by | A/H | Solid line | Checked by | Done when |
 |---|---|---|---|---|---|
@@ -103,7 +110,7 @@ Key: **A** = agent, **H** = human. "Checked by" is never the doer (maker ≠ che
 | Panel feedback summary | Validation Lead | A | Domain Lead | Tasting Team lead | Summary matches the scores; dissent kept |
 | Customer test design (questions, target personas) | Validation Lead | A | Domain Lead | CRM | Test approved by CRM |
 | Run the customer test | CRM | H | Marcom (CRM) | Launch Owner records the score | Score against the bar, sample size stated |
-| Demand forecast | Forecaster | A | Supply Chain (planning) | Launch Owner applies | Range with comparables and sources; totals and materials |
+| Demand forecast | Forecaster | A | Supply Chain | Launch Owner applies | Range with comparables and sources; totals and materials |
 | Pilot design: test and control stores, targets, stop rule | Pilot Analyst suggests | A | Experiment Lead | Experiment Lead applies | Matched control stores, measurable targets, stop rule |
 | Business case check (margin, budget) | Finance agent | A | Finance | Finance overrides only | Pass, or block with the numbers |
 | G1 pack and readiness checklist | Validation Lead | A | Domain Lead | Launch Owner submits | Every G1 item complete or flagged red |
@@ -116,17 +123,18 @@ If the taste test or customer test fails, the launch goes back to Recipe design 
 - **Step owner:** Prepare Lead (agent).
 - **Starts:** G1 passed.
 - **Outcome KPIs:** all pilot stores ready on day 1: stock in, crew trained, live in POS, app and Talabat at the right price, materials in store, standards card up; no week-1 stock-outs.
-- **Efficiency KPIs:** G1 → G2 days against plan (floor: 5 working days' store notice); packs approved first time; human touches; agent cost per launch.
+- **Efficiency KPIs:** G1 → G2 days against plan (floor: 5 working days' store notice; target set after the baseline); packs approved first time; human touches; agent cost per launch.
 
 | Task | Done by | A/H | Solid line | Checked by | Done when |
 |---|---|---|---|---|---|
 | Readiness plan back from the go-live date | Prepare Lead | A | Domain Lead | Launch Owner | Every task assigned with a due date and definition of done |
 | Team packs (Marcom, Training, IT, Quality, Supply) | Brief | A | Each team | Each team approves its own pack | All approved |
-| Pilot stock order (forecast × stores × days + buffer, lead times) | Supply agent | A | Supply Chain | Supply Chain approves; then the agent places it | Stock received in every pilot store |
+| Pilot stock order (forecast × stores × days + buffer, lead times) | Supply agent | A | Supply Chain | Supply Chain approves; then the agent places the purchase order in the ERP | Stock received in every pilot store |
 | Supplier ready (Tier 2) | Quality | H | Quality | – | Audit passed |
-| System change list: ERP item, recipe, POS price, app, Talabat | Setup | A | IT | IT approves; then the agent applies it | Product live in test stores only, price correct |
+| System changes in ERP and POS: item, recipe, price | Setup | A | IT | IT approves; then the agent applies them | Product live in POS in test stores only, price correct |
+| App and Talabat listing | Setup drafts; IT enters | A + H | IT | IT | Live in test stores only, price matches POS (the agent checks) |
 | Training kit (prep method, video script, why we launch, selling and upsell) | Training agent with Brief | A | Training | Training approves | Kit approved |
-| Train and certify crew | Trainers and store managers, scheduled by the Training agent | H | Training / Ops | Quiz result | ≥ 90% of crew per pilot store passed |
+| Train and certify crew | Trainers and store managers, scheduled by the Training agent | H | Training / Ops | Quiz result and store manager | ≥ 90% of crew per pilot store passed the in-app quiz **and** the store manager confirms the store is trained |
 | Marketing content, all channels | Studio | A | Marcom | Marcom approves (customer-facing) | Approved, tagged "AI draft" until approved |
 | Print and deliver in-store materials | Marcom / vendor | H | Marcom | Store manager confirms | In every pilot store |
 | Standards card for stations | Brief | A | Quality | Quality approves | Card at every pilot station |
@@ -166,9 +174,10 @@ If the taste test or customer test fails, the launch goes back to Recipe design 
 | Task | Done by | A/H | Solid line | Checked by | Done when |
 |---|---|---|---|---|---|
 | Area-by-area rollout plan (areas 1 → 5) | Rollout Lead | A | Domain Lead | Ops Excellence | Dates per area |
-| Stock per area | Supply agent | A | Supply Chain | Supply Chain approves | Stock in before the area goes live |
-| System change list per area | Setup | A | IT | IT approves | Live in the area's stores |
-| Training per area | Training agent; trainers and store managers | A + H | Training / Ops | Quiz result | ≥ 90% of crew per store passed |
+| Stock per area | Supply agent | A | Supply Chain | Supply Chain approves; then the agent places the ERP order | Stock in before the area goes live |
+| ERP and POS changes per area | Setup | A | IT | IT approves; then the agent applies them | Live in POS in the area's stores |
+| App and Talabat per area | Setup drafts; IT enters | A + H | IT | IT | Live in the area, price matches POS |
+| Training per area | Training agent; trainers and store managers | A + H | Training / Ops | Quiz result and store manager | ≥ 90% of crew per store passed the quiz and the store manager confirms |
 | Area go-live confirmation | Ops Excellence | H | Ops Excellence | – | Confirmed per area |
 | Crew questions at the station | Station copilot | A | Training | Training spot-check | Answers only from the approved Training pack, or says it doesn't know |
 | Monitoring: complaints, stock, audits, first RCA, corrective actions suggested | Guardian | A | Quality | Quality / Ops act | Flag closed with a note |
@@ -198,13 +207,16 @@ Gate rules (unchanged from today):
 - Change locked pilot targets, or a computed tier.
 - Override a function's veto or another agent's block.
 - Treat silence as a yes: a late approval escalates, it is never assumed.
+- Write to any system other than the ERP and POS, or write to those two without a named person's approval first. Everything else (the app, Talabat, other systems) stays a draft that people enter.
 - Judge a person's performance.
 
-## 6. Open questions
+## 6. Decisions (CEO, 2026-12-03)
 
-1. Who owns Find and bet: the Domain Lead or the head of the Menu Team?
-2. Solid lines for Scout, Forecaster and the Portfolio agent: Menu Team, Supply Chain (planning) and Finance are proposed above.
-3. Speed targets per step (today's baseline first): G1 → G2, recipe ready → G1, pilot end → G3.
-4. Which systems agents may write to after approval (ERP purchase orders, POS), and which stay drafts that people enter.
-5. "Crew trained": a quiz in the app, or the store manager's confirmation.
-6. Daily batched approvals ("3 things need you today") instead of one notification each, once Slack (milestone 11) is in.
+1. **Find and bet** is owned by the Domain Lead.
+2. **Early-step agents:** Scout and the Forecaster have a dotted line to the Domain Lead and a solid line to the Menu Team and Supply Chain respectively; the Portfolio agent's solid line is Finance.
+3. **Speed targets:** measure today's baseline first, then set targets for G1 → G2 (never below 5 working days' store notice) and recipe ready → G1. Pilot end → G3: within 2 days.
+4. **System writes:** agents may write to the **ERP and POS**, only after a named person approves each change. Everything else stays a draft that people enter.
+5. **Crew trained** needs **both** the in-app quiz (≥ 90% of crew per store) and the store manager's confirmation.
+6. **Daily batched approvals:** later, with Slack (milestone 11).
+
+Still to do before targets are set: measure today's baseline for each step (G0 → G1, G1 → G2, pilot end → G3) from past launches.
