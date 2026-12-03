@@ -99,7 +99,7 @@ export default async function RulesPage() {
                         type="number"
                         min={r.min}
                         max={r.max}
-                        step="1"
+                        step={r.step ?? 1}
                         defaultValue={value}
                         aria-label={r.label}
                         className="w-28"
@@ -109,7 +109,7 @@ export default async function RulesPage() {
                     </form>
                   ) : (
                     <span className="font-semibold">
-                      {r.key === "launchBudgetEgp" ? egp(value) : value} {r.key === "launchBudgetEgp" ? "" : r.unit}
+                      {r.key === "launchBudgetEgp" ? egp(value) : r.key === "assistantDailyCapUsd" ? `USD ${value.toFixed(2)}` : `${value} ${r.unit}`}
                     </span>
                   )}
                 </li>

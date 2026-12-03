@@ -215,6 +215,12 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
 - **Cost cap:** no more than **USD 1 per employee per day** (Cairo day) on the assistant. Cost is worked out from each answer's token usage and a price table in config. At the cap it stops answering with AI until the next day and says so; the rule-based answers keep working.
 - **Logged:** every answer's cost goes in the audit log.
 - **Never:** approves, edits or moves anything.
+- **As built (milestone 12; `lib/rules/aiCost.ts`, `lib/agents/assistant.ts`):**
+  - **How it answers:** questions other than the two rule-based ones go to Claude (`ANTHROPIC_MODEL`, default Claude Opus 5.5) with adaptive thinking at high effort. It works over a role-scoped summary of every launch (stage, tier, price, margin, next gate, Finance and capacity status, open flags), the viewer's own "Waiting for you" list, and the launch in focus. The prompt asks for the answer first, the facts used, and the strongest point against any recommendation.
+  - **The cap:** a CEO-owned rule on the Rules page ("Assistant AI spend per employee per day", default USD 1). Spend is summed from the audit log by Cairo date. Before each call, the output allowance (thinking included, at most 12,000 tokens) is sized so even the worst case fits what is left. When less than 2,000 tokens fit, it doesn't call and says AI answers resume at midnight, Cairo time. Server-side model fallback is off for these calls, so a pricier model can't break the sizing. One AI answer runs at a time per person.
+  - **Prices:** list prices per model in `PRICES`; an unknown model is priced as the most expensive.
+  - **Logged:** every audit event for a Claude call carries `aiUsage` (who, model, tokens, USD), including refused or cut-off answers that were still billed.
+  - **The panel:** shows "AI today: USD x of USD y" and each answer's cost.
 
 ### Open points
 - **Complaints override:** the Finance 10% / CEO override clearly fits margin. Should a complaints miss instead be overridden by Quality and Ops (with the CEO beyond 10%)?

@@ -16,7 +16,8 @@ export type RuleKey =
   | "stockCoverDays"
   | "complaintsBaselinePer1000"
   | "menuSlots"
-  | "launchBudgetEgp";
+  | "launchBudgetEgp"
+  | "assistantDailyCapUsd";
 
 export interface RuleDef {
   key: RuleKey;
@@ -27,6 +28,8 @@ export interface RuleDef {
   min: number;
   max: number;
   fallback: number;
+  /** Input step on the Rules page (default 1). */
+  step?: number;
 }
 
 export const RULES: RuleDef[] = [
@@ -37,6 +40,7 @@ export const RULES: RuleDef[] = [
   { key: "complaintsBaselinePer1000", label: "Complaints baseline", unit: "per 1,000 units", owner: "quality", enforcedBy: "Scale rule (computed by code)", min: 0, max: 50, fallback: DEFAULT_COMPLAINTS_BASELINE },
   { key: "menuSlots", label: "New-item menu slots (one in, one out)", unit: "slots", owner: "ceo", enforcedBy: "Gate 3 Scale check", min: 1, max: 20, fallback: 3 },
   { key: "launchBudgetEgp", label: "Quarterly launch budget", unit: "EGP", owner: "finance", enforcedBy: "Finance agent: launch cost (capex + pilot stock) against what is left this quarter", min: 0, max: 100_000_000, fallback: 1_500_000 },
+  { key: "assistantDailyCapUsd", label: "Assistant AI spend per employee per day", unit: "USD", owner: "ceo", enforcedBy: "Ask the Launch Engine (resets at midnight, Cairo time)", min: 0, max: 20, fallback: 1, step: 0.05 },
 ];
 
 export const ruleValue = (q: QuarterLimits, key: RuleKey): number => q[key] ?? RULES.find((r) => r.key === key)!.fallback;

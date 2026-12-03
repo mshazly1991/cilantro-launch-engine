@@ -490,6 +490,21 @@ export interface QuarterLimits {
   stockCoverDays?: number;
   /** Quality: complaints per 1,000 units a product may not go above to scale. */
   complaintsBaselinePer1000?: number;
+  /** CEO: most the assistant may spend on Claude per employee per Cairo day (USD). */
+  assistantDailyCapUsd?: number;
+}
+
+/** What one Claude call cost, recorded on its audit event; daily spend is summed from the log. */
+export interface AiUsage {
+  /** Whose allowance it counts against. */
+  userId: string;
+  model: string;
+  inputTokens: number;
+  /** Includes thinking tokens, which are billed as output. */
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number;
 }
 
 /** Monthly spot-check: Finance or Quality marks a sampled agent output. An error lowers that agent's autonomy. */
@@ -522,4 +537,6 @@ export interface AuditEvent {
   recordVersion?: number;
   details: string;
   reason?: string;
+  /** Set when the action was a Claude call (milestone 12 cost cap). */
+  aiUsage?: AiUsage;
 }

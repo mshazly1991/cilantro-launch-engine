@@ -92,7 +92,8 @@ import { canEditSpec } from "@/lib/rules/permissions";
 import { draftFormulation } from "@/lib/agents/formulator";
 import { draftForecast } from "@/lib/agents/forecaster";
 import { draftStudio } from "@/lib/agents/studio";
-import { answer, findLaunch as findLaunchForQuestion, type AssistantAnswer } from "@/lib/agents/assistant";
+import { answer, findLaunch as findLaunchForQuestion, type AssistantAnswer, type AssistantDeps } from "@/lib/agents/assistant";
+import { spentOn, toAiUsage, usd } from "@/lib/rules/aiCost";
 import { waitingFor, type WaitingItem } from "@/lib/rules/waiting";
 import { approvedMarcomPack, canDecideStudio, canRequestStudio } from "@/lib/rules/studio";
 import { canApproveSetup, canRequestSetup, liveStoreIds, nextSetupStep, SETUP_SOURCE } from "@/lib/rules/setup";
@@ -1985,20 +1986,47 @@ export function listWaiting(user: User): WaitingItem[] {
 
 // ---------- "Ask the Launch Engine" assistant (Level 1: read and explain) ----------
 
-/** Answers a question from the records for the viewer's role. Every question and answer is logged. Never writes a record. */
-export async function askAssistant(user: User, question: string, pageLaunchId?: string): Promise<AssistantAnswer> {
+/** People with an AI answer still running: one at a time each, so two questions can't both spend the same allowance. */
+const assistantBusy: Set<string> = ((g as { __assistantBusy?: Set<string> }).__assistantBusy ??= new Set());
+
+/** The viewer's assistant allowance today (CEO rule on the Rules page), summed from the audit log. */
+export function assistantAllowance(user: User): { capUsd: number; spentUsd: number } {
+  const d = db();
+  return { capUsd: ruleValue(d.limits.quarter, "assistantDailyCapUsd"), spentUsd: spentOn(d.audit, user.id, todayIso()) };
+}
+
+const ANSWER_KIND_LOG: Record<AssistantAnswer["kind"], string> = {
+  rules: "Rule-based answer (not AI)",
+  ai: "AI answer",
+  not_connected: "No AI answer",
+  capped: "AI allowance used up",
+};
+
+/** Answers a question from the records for the viewer's role. Every question and answer is logged, with its cost. Never writes a record. */
+export async function askAssistant(user: User, question: string, pageLaunchId?: string, deps: AssistantDeps = {}): Promise<AssistantAnswer> {
   const q = question.trim().slice(0, 500);
   if (q.length < 3) throw new Error("Ask a question.");
   const d = db();
   const world = { launches: d.launches, ideas: d.ideas ?? [], ctxFor: (l: Launch) => gateCtx(d, l) };
-  const a = await answer(user, q, world, pageLaunchId);
+  const budget = { ...assistantAllowance(user), busy: assistantBusy.has(user.id) };
+  const claimed = !budget.busy;
+  if (claimed) assistantBusy.add(user.id);
+  let a: AssistantAnswer;
+  try {
+    a = await answer(user, q, world, pageLaunchId, budget, deps);
+  } finally {
+    if (claimed) assistantBusy.delete(user.id);
+  }
   const launchId = findLaunchForQuestion(q, d.launches, pageLaunchId)?.id;
+  const cost = a.cost ? ` Cost ${usd(a.cost.costUsd)} (${a.cost.model}, ${a.cost.usage.inputTokens} in / ${a.cost.usage.outputTokens} out incl. thinking).` : "";
+  const today = a.allowance ? ` Today ${usd(a.allowance.spentUsd)} of ${usd(a.allowance.capUsd)}.` : "";
   d.audit.push(
     event({
       actor: "agent:assistant",
       action: "Answered a question",
       launchId,
-      details: `Asked by ${user.name} (${user.role.replace(/_/g, " ")}): "${q}". ${a.kind === "rules" ? "Rule-based answer (not AI)" : a.kind === "ai" ? `AI answer (${a.model})` : "AI not connected"}. Sources: ${a.sources.join("; ") || "none"}. Answer: ${a.text.replace(/\s+/g, " ").slice(0, 300)}`,
+      details: `Asked by ${user.name} (${user.role.replace(/_/g, " ")}): "${q}". ${ANSWER_KIND_LOG[a.kind]}.${cost}${today} Sources: ${a.sources.join("; ") || "none"}. Answer: ${a.text.replace(/\s+/g, " ").slice(0, 300)}`,
+      ...(a.cost ? { aiUsage: toAiUsage(user.id, a.cost.model, a.cost.usage) } : {}),
     }),
   );
   save(d);
