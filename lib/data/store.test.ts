@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { User } from "@/lib/types";
+import type { AssistantDeps } from "@/lib/agents/assistant";
 
 let store: typeof import("@/lib/data/store");
 const original = process.cwd();
@@ -573,6 +574,88 @@ describe("Milestone 7: Idea Inbox, Scout and the council pick", () => {
     expect(log.length).toBeGreaterThanOrEqual(5);
     expect(log[0].details).toMatch(/Asked by Shazly/);
     expect(log.find((e) => e.details.includes("Why is L-002 blocked?"))?.launchId).toBe("L-002");
+  });
+
+  describe("assistant AI cost cap (milestone 12)", () => {
+    // A stand-in for Claude that always uses its whole allowance: the worst case the cap must survive.
+    const greedy: AssistantDeps = {
+      connected: true,
+      ask: async ({ maxTokens, prompt }) => ({
+        ok: true,
+        text: "Short answer, with the case against.",
+        model: "claude-opus-5-5",
+        usage: { inputTokens: Math.ceil(prompt.length / 4), outputTokens: maxTokens },
+      }),
+    };
+    const spentToday = (id: string) => store.assistantAllowance(user(id)).spentUsd;
+
+    it("never lets one person go past the daily cap, then pauses AI but keeps the rule-based answers", async () => {
+      const ceo = user("u-ceo");
+      const answers: string[] = [];
+      for (let i = 0; i < 20; i++) {
+        const a = await store.askAssistant(ceo, `Which launch should we push this quarter? (${i})`, undefined, greedy);
+        answers.push(a.kind);
+        if (a.kind === "capped") break;
+      }
+      expect(answers.filter((k) => k === "ai").length).toBeGreaterThan(1);
+      expect(answers.at(-1)).toBe("capped");
+      const { capUsd, spentUsd } = store.assistantAllowance(ceo);
+      expect(capUsd).toBe(1);
+      expect(spentUsd).toBeGreaterThan(0.9);
+      expect(spentUsd).toBeLessThanOrEqual(1);
+      // Rule-based questions still work at the cap and cost nothing.
+      const waiting = await store.askAssistant(ceo, "What's waiting for me today?", undefined, greedy);
+      expect(waiting.kind).toBe("rules");
+      expect(spentToday("u-ceo")).toBe(spentUsd);
+      // Someone else's allowance is untouched.
+      expect(spentToday("u-marcom")).toBe(0);
+      const other = await store.askAssistant(user("u-marcom"), "Which pilots look strongest?", undefined, greedy);
+      expect(other.kind).toBe("ai");
+    });
+
+    it("logs every AI answer's cost on its audit event, and counts a failed answer that was billed", async () => {
+      const ops = user("u-opex");
+      const failing: AssistantDeps = {
+        connected: true,
+        ask: async ({ maxTokens }) => ({ ok: false, error: "Claude declined this question", model: "claude-opus-5-5", usage: { inputTokens: 3000, outputTokens: Math.min(maxTokens, 500) } }),
+      };
+      const a = await store.askAssistant(ops, "Explain the pilot plan for area 2", undefined, failing);
+      expect(a.kind).toBe("not_connected");
+      expect(a.cost!.costUsd).toBeGreaterThan(0);
+      const ev = store.listAudit().find((e) => e.actor === "agent:assistant" && e.aiUsage?.userId === "u-opex")!;
+      expect(ev.aiUsage).toMatchObject({ model: "claude-opus-5-5", inputTokens: 3000, outputTokens: 500 });
+      expect(ev.details).toMatch(/Cost USD/);
+      expect(spentToday("u-opex")).toBeCloseTo(a.cost!.costUsd, 6);
+    });
+
+    it("answers one AI question at a time per person", async () => {
+      let release!: () => void;
+      const slow: AssistantDeps = {
+        connected: true,
+        ask: () =>
+          new Promise((resolve) => {
+            release = () => resolve({ ok: true, text: "Done.", model: "claude-opus-5-5", usage: { inputTokens: 100, outputTokens: 100 } });
+          }),
+      };
+      const q = user("u-quality");
+      const first = store.askAssistant(q, "What should Quality watch this week?", undefined, slow);
+      const second = await store.askAssistant(q, "And next week?", undefined, slow);
+      expect(second.kind).toBe("capped");
+      expect(second.text).toMatch(/still working/);
+      release();
+      expect((await first).kind).toBe("ai");
+      const third = await store.askAssistant(q, "And after that?", undefined, greedy);
+      expect(third.kind).toBe("ai");
+    });
+
+    it("only the CEO changes the cap, and the new cap applies at once", async () => {
+      expect(() => store.updateRule(user("u-finance"), "assistantDailyCapUsd", 5)).toThrow(/owns this rule/);
+      store.updateRule(user("u-ceo"), "assistantDailyCapUsd", 1.5);
+      const a = await store.askAssistant(user("u-ceo"), "Now which launch should we push?", undefined, greedy);
+      expect(a.kind).toBe("ai");
+      expect(store.assistantAllowance(user("u-ceo")).spentUsd).toBeLessThanOrEqual(1.5);
+      store.updateRule(user("u-ceo"), "assistantDailyCapUsd", 1);
+    });
   });
 
   it("closing the month's council carries unpicked ideas over; the portfolio raises each prompt once", () => {

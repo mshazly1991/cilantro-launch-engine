@@ -3,7 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import { ViewingAs } from "@/components/ViewingAs";
 import { getCurrentUser } from "@/lib/session";
-import { listUsers, listWaiting, runTimers } from "@/lib/data/store";
+import { assistantAllowance, listUsers, listWaiting, runTimers } from "@/lib/data/store";
 import { ROLE_LABEL } from "@/lib/labels";
 import { AssistantPanel } from "@/components/AssistantPanel";
 
@@ -72,7 +72,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </header>
         <div className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-8">{children}</div>
-        <AssistantPanel viewer={`${user.name} · ${ROLE_LABEL[user.role]}`} />
+        <AssistantPanel viewer={`${user.name} · ${ROLE_LABEL[user.role]}`} allowance={assistantAllowance(user)} />
       </body>
     </html>
   );

@@ -1,5 +1,35 @@
 # Changelog
 
+## Milestone 12: the assistant thinks, with a cost cap (2026-12-03)
+
+- "Ask the Launch Engine" sends open questions to Claude with adaptive thinking, at high effort. Claude works over a richer role-scoped picture: every launch's stage, tier, price, margin, next gate, Finance and capacity status and open flags; the viewer's "Waiting for you" list; and the launch in focus. It's told to lead with the answer, name the facts it used, and give the strongest point against any recommendation. "What's waiting for me?" and "Why is this blocked?" stay rule-based and free.
+- **Cap:** USD 1 per employee per Cairo day, as a new CEO-owned rule on the Rules page (editable in steps of USD 0.05).
+  - Spend is summed from the audit log, so there's no separate counter to drift or tamper with.
+  - Each call's output allowance is sized so the worst case fits what's left, which means the cap can't be overshot.
+  - At the cap, AI answers pause until midnight, Cairo time, and the rule-based answers keep working.
+  - One AI answer runs at a time per person.
+  - Server-side model fallback is off for these calls.
+- **Cost:** worked out from each answer's token usage (thinking counts as output) and a list-price table (`lib/rules/aiCost.ts`).
+  - Stored as `aiUsage` on the audit event, including refused or cut-off answers that were still billed.
+  - The panel shows "AI today: USD x of USD y" and each answer's cost.
+- 185 tests passing (10 new): cost and Cairo-day totals, worst-case sizing, the cap reached and paused, rule answers still working, another person unaffected, a failed answer still counted, one-at-a-time, and only the CEO changing the cap. Type check and `npm run build` clean.
+- Checked in the browser: the Rules page shows the CEO's new rule, and the panel shows today's allowance. **Not yet tested against the live Claude API**: there's no `ANTHROPIC_API_KEY` on this machine, so the tests use a stand-in for Claude. Demo data restored afterwards.
+
+## Plan: the agents' next level (2026-12-03)
+
+- Docs only. `docs/agents.md` gains "Next level": the CEO's expected outcomes and guardrails for Scout, Formulator, Forecaster, Brief, Studio, Pilot Analyst, Guardian and the assistant. The other agents stay as they are.
+- Highlights:
+  - Scout ranks by gross-profit potential, from trends, online talk, Zaki sales, complaints and personas.
+  - Forecaster adds materials.
+  - Formulator uses existing SKUs first and writes the prep method.
+  - Brief writes for personas and the Training pack becomes a full kit.
+  - Studio covers every channel, with AI draft images.
+  - The pilot pass mark is 85% of each target, with Finance (≤ 10%) and CEO (> 10%) overrides.
+  - Guardian adds a first root-cause analysis and corrective actions.
+  - The assistant uses Claude, capped at USD 1 per employee per day.
+- The integrity rules are unchanged: agents recommend, people decide.
+- Build plan gains milestones 12 to 16, built before milestone 11 (on hold).
+
 ## Milestone 10: "Waiting for you" (2026-12-03)
 
 - New **Waiting for you** page (`/waiting`). It lists everything that needs the current "Viewing as" person, oldest first, and each item opens the exact card on the launch page or the idea in the Idea Inbox. The header shows the count.

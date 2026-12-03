@@ -15,13 +15,18 @@ const KIND_LABEL: Record<Answer["kind"], string> = {
   rules: "From the records · not AI",
   ai: "AI answer",
   not_connected: "AI not connected",
+  capped: "AI paused",
 };
 
-/** "Ask the Launch Engine" on every page. Read and explain only; every question is logged. */
-export function AssistantPanel({ viewer }: { viewer: string }) {
+const usd = (n: number) => `USD ${n.toFixed(2)}`;
+const usdFine = (n: number) => `USD ${n < 0.01 ? n.toFixed(4) : n.toFixed(3)}`;
+
+/** "Ask the Launch Engine" on every page. Read and explain only; every question is logged with its cost. */
+export function AssistantPanel({ viewer, allowance: initial }: { viewer: string; allowance: { capUsd: number; spentUsd: number } }) {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [allowance, setAllowance] = useState(initial);
   const [pending, start] = useTransition();
   const pathname = usePathname();
   const onLaunch = /^\/launches\/L-\d{3}/.test(pathname);
@@ -34,6 +39,7 @@ export function AssistantPanel({ viewer }: { viewer: string }) {
     start(async () => {
       const answer = await askAssistantAction(text, pathname);
       setTurns((t) => [...t, { question: text, answer }].slice(-6));
+      if (answer.allowance) setAllowance(answer.allowance);
     });
   }
 
@@ -57,6 +63,9 @@ export function AssistantPanel({ viewer }: { viewer: string }) {
         <div>
           <h2 className="font-sans! text-base font-bold">Ask the Launch Engine</h2>
           <p className="text-xs text-muted">Viewing as {viewer}. It explains; it never approves or changes anything.</p>
+          <p className="text-xs text-muted">
+            AI today: {usd(Math.min(allowance.spentUsd, allowance.capUsd))} of {usd(allowance.capUsd)}
+          </p>
         </div>
         <button onClick={() => setOpen(false)} className="rounded-full px-3 py-1 text-sm font-semibold ring-1 ring-hairline hover:bg-butter" aria-label="Close">
           Close
@@ -74,6 +83,11 @@ export function AssistantPanel({ viewer }: { viewer: string }) {
               <span className="mb-1 inline-flex rounded-full bg-teal px-2.5 py-0.5 text-[11px] font-semibold text-cream">{KIND_LABEL[t.answer.kind]}</span>
               <Markdown source={t.answer.text} />
               {t.answer.sources.length > 0 && <p className="mt-2 text-xs text-muted">Sources: {t.answer.sources.join(" · ")}</p>}
+              {t.answer.cost && (
+                <p className="mt-1 text-xs text-muted">
+                  Cost {usdFine(t.answer.cost.costUsd)} · {t.answer.cost.model}
+                </p>
+              )}
             </div>
           </div>
         ))}
