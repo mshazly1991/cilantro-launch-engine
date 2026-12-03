@@ -220,3 +220,47 @@ Gate rules (unchanged from today):
 6. **Daily batched approvals:** later, with Slack (milestone 11).
 
 Still to do before targets are set: measure today's baseline for each step (G0 → G1, G1 → G2, pilot end → G3) from past launches.
+
+## 7. Build plan: agent-led Prepare and Pilot
+
+### What exists today (milestones 1–14)
+
+- **Prepare:** Brief writes the team packs and each team approves its own; the readiness board feeds G2; Setup prepares ERP, POS, app and Talabat change lists that IT approves and the agent applies (simulated); 5 working days' store notice; Studio drafts marketing for Marcom.
+- **Pilot:** a simulated 14-day pilot with test and control stores; daily readout against locked targets; stop rule and early-stop confirmation; reminders 3, 2 and 1 days before the end; the memo with the case against; G3; close-out tasks after Stop or Kill; Guardian flags (rollout only).
+- **Across both:** "Waiting for you" is computed from the records each time; there is **no task entity** with an assignee, due date, definition of done or checker; nothing measures in-full, on-time, step efficiency or the domain's results; no Domain Lead role.
+
+So the gap is the **spine**: tasks, step owners and scorecards. The agents already exist as separate buttons; the work is to make a step owner run them as one plan.
+
+### How agent step owners are built
+
+- **Step owners are rule-based TypeScript, not LLM calls.** Planning, assigning, chasing, escalating and re-planning are deterministic, unit-tested functions in `lib/rules/` and `lib/agents/`. Claude is used only where it already is: drafting text (packs, content, the memo, root-cause analysis).
+- **Event-driven.** A gate passing starts the next step's plan; a daily tick (like the Guardian's daily check) runs chasing, escalation, the launch-day check and the daily pilot checks. Every action is logged with actor `agent:<step-owner>`.
+- **External systems behind adapters.** ERP and POS writes go through an adapter interface that is simulated in the MVP and replaced with the real connection once IT opens it, without touching UI code. Writes happen only after a named person's approval (decision 4).
+
+### Milestones
+
+The two milestones already planned (15 and 16) feed straight into this: 15 builds the Training kit the Training agent needs, and 16 builds the Pilot Analyst and Guardian analysis the Pilot Lead needs. Proposed order: **17 → 18 → 15 → 19 → 16 → 20 → 21**, with 22 when IT is ready and 11 (Slack) when the sign-in method is chosen.
+
+| # | Milestone | What it builds | Definition of done |
+|---|---|---|---|
+| **17** | **Tasks, step owners and scorecards (the spine)** | `Task` (step, assignee person or agent, solid-line function, checker, due date, definition of done, depends-on, status, evidence, accepted first time, delay attribution) and `Step` (owner person or agent, outcome and efficiency KPIs). A **Domain Lead** role in "Viewing as". Chasing (in-app reminder before due, on late), escalation path (function head → Domain Lead → CEO), re-planning of dependent tasks. Task, step and domain scorecards computed from the audit log. A **baseline** page where the Domain Lead enters past launches' dates; step targets set on the Rules page by the Domain Lead. Existing "Waiting for you" items become tasks | The doer can never accept their own task; a late task escalates on schedule and never counts as done; a delay caused by a blocked dependency is attributed to the blocker, not the assignee; scorecards match a hand-worked example; nobody can edit their own KPI data; tests pass |
+| **18** | **Prepare Lead and the Supply agent** | On G1 pass, the Prepare Lead builds the readiness plan back from the go-live date as tasks (packs, stock order, supplier ready, ERP and POS changes, app and Talabat drafts for IT, training, marketing, standards card, store notice) and assembles the G2 pack from them. The **Supply agent** drafts the pilot stock order (forecast × stores × days + buffer, supplier lead times, sample data until connected); Supply Chain approves; the agent places it through the ERP adapter (simulated). Setup changes: the agent applies ERP and POS only; **app and Talabat become drafts IT enters**, and the agent checks their price matches POS. Prepare KPIs | G1 → plan created automatically and logged; nothing is written to ERP or POS without a named approval; app and Talabat are never written by an agent; the readiness board is the task list; G2 cannot be submitted with a red task; Prepare scorecard shows G1 → G2 days against plan and first-time pack approvals |
+| 15 | Persona-led Brief and full Studio content (planned) | As planned, including the Training kit | As planned |
+| **19** | **Training agent: schedule, quiz, store sign-off** | Crew list per pilot store (sample data until connected); the Training agent schedules sessions from the approved kit, builds an in-app quiz per crew member from the prep method and standards, and tracks results; a **store manager** role confirms the store is trained | A store counts as trained only with ≥ 90% of crew passed **and** the store manager's confirmation; the quiz uses only the approved kit; a store manager can confirm only their own store; G2 readiness shows trained stores |
+| 16 | Pilot Analyst at 85% and Guardian RCA (planned) | As planned | As planned |
+| **20** | **Pilot Lead** | On G2 pass, the Pilot Lead runs the pilot plan: launch-day check (first sale in every test store by noon at the POS price), daily data-completeness check, Guardian flags extended to pilot stores, mid-pilot fixes as tasks (stock top-up through the Supply agent, retraining through the Training agent), stop-rule watch, memo request when the pilot ends, and the handoff tasks after G3 (rollout plan, fix list back to Recipe design, close-out). Pilot KPIs, including "G3 within 2 days of the pilot end" and, at Day 90, whether the G3 call held | Targets can't change from any Pilot Lead action; a missing store-day is flagged the same day; the memo is requested automatically and the Experiment Lead still verifies it; G3 lateness counts against the step and is attributed; tests pass |
+| **21** | **Accountability reviews** | Monthly portfolio review page: the Domain Lead's scorecard, each step owner's scorecard, each agent's KPIs next to its spot-check result; agent autonomy moves on KPIs as well as spot-check errors; each function head sees their people's in-full, on-time record on dotted-line tasks | Autonomy changes are proposed by code and confirmed by the Domain Lead (logged); a function head sees only their own people; no person is rated by an agent |
+| 22 | Real ERP and POS connections (with IT) | Replace the simulated adapters with IT's real ERP purchase orders and POS item and price changes, and read daily POS per store from Zaki | Same approval rules; a failed write is shown and logged, never retried silently |
+
+### New data (summary)
+
+- `Task`: `{ id, launchId, step, title, assignee: 'user:<id>' | 'agent:<name>', function, checker, dueAt, definitionOfDone, dependsOn[], status: 'open' | 'done' | 'accepted' | 'returned' | 'late' | 'escalated', evidence?, doneAt?, acceptedAt?, acceptedFirstTime?, delay?: { days, heldBy } }`.
+- `Step`: `{ key, owner: 'user:<id>' | 'agent:<name>', outcomeKpis, efficiencyKpis, targets }`, with targets set by the Domain Lead.
+- Roles: `domain_lead`, `store_manager` (with a store).
+- `Baseline`: past launches' dates per step, entered by the Domain Lead.
+
+### Prerequisites and risks
+
+- **Baseline data** from the teams, before targets are set (milestone 17 can be built without it; targets stay blank).
+- **Sample data** for crew lists, supplier lead times and stock on hand until those systems are connected; every such number is labelled "sample data" (rule 7).
+- **Chasing only works if people see it:** until Slack (milestone 11), reminders and escalations are in-app only.
