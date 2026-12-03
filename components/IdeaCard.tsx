@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { Category, Idea, User } from "@/lib/types";
-import { pickIdeaAction } from "@/app/actions";
-import { canPickIdea, PICK_REASON_MIN, SOURCE_LABEL } from "@/lib/rules/ideas";
+import { pickIdeaAction, researchIdeaAction } from "@/app/actions";
+import { canPickIdea, canResearchIdea, PICK_REASON_MIN, SOURCE_LABEL } from "@/lib/rules/ideas";
+import { ResearchBlock, ResearchButton } from "@/components/ResearchBlock";
 import { CATEGORY_LABEL } from "@/lib/labels";
 import { egp } from "@/lib/format";
 import { buttonClass, CategoryChip, TierBadge } from "@/components/ui";
@@ -11,6 +12,7 @@ const RISK_STYLE = { low: "bg-butter text-teal", medium: "bg-peach text-coffee",
 export function IdeaCard({ idea, user, owners, submitter }: { idea: Idea; user: User; owners: User[]; submitter: string }) {
   const c = idea.scoutCard;
   const pick = canPickIdea(user, idea);
+  const research = canResearchIdea(user, idea);
   return (
     <article id={idea.id} className="scroll-mt-24 rounded-2xl bg-white p-5 shadow-card sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -42,6 +44,24 @@ export function IdeaCard({ idea, user, owners, submitter }: { idea: Idea; user: 
             </span>
           </div>
           <p className="text-sm">{c.whyNow}</p>
+          {c.grossProfit && (
+            <div className="mt-3 rounded-xl bg-white p-3">
+              <p className="text-xs text-muted">Gross profit it could add, per month on every store</p>
+              <p className="font-display text-2xl font-bold">
+                {egp(c.grossProfit.lowEgp)}–{egp(c.grossProfit.highEgp)}
+              </p>
+              <p className="text-xs text-muted">
+                Middle {egp(c.grossProfit.midEgp)}: {c.grossProfit.method}.
+              </p>
+              <p className="mt-1 text-xs text-muted">Source: {c.grossProfit.source}</p>
+            </div>
+          )}
+          {c.persona && (
+            <p className="mt-3 text-sm">
+              <span className="font-semibold">Most for {c.persona.name}.</span> {c.persona.why}{" "}
+              <span className="text-xs text-muted">({c.persona.source})</span>
+            </p>
+          )}
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-muted">Provisional tier</dt>
@@ -84,6 +104,13 @@ export function IdeaCard({ idea, user, owners, submitter }: { idea: Idea; user: 
               <li key={x}>{x}</li>
             ))}
           </ul>
+          {c.research && <ResearchBlock research={c.research} />}
+          {research.ok && (
+            <ResearchButton
+              run={researchIdeaAction.bind(null, idea.id)}
+              label={c.research ? "Research the web again" : "Research trends and buzz on the web"}
+            />
+          )}
           <p className="mt-3 text-xs text-muted">Why this rank: {c.rankReasons.join(" · ")}. Scout ranks; it never picks.</p>
         </div>
       )}

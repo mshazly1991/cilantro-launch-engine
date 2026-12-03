@@ -37,6 +37,14 @@ export function canSubmitIdea(user: User): { ok: boolean; why?: string } {
 export const isPickable = (idea: Idea) => idea.status === "open" || idea.status === "carried_over";
 
 /** Who records the council's pick: a council seat, or the CEO. A provisional Tier 3 bet needs the CEO. */
+/** Who may ask Scout for web research on an idea: the council and the CEO, while the idea is still in the inbox. */
+export function canResearchIdea(user: User, idea: Idea): { ok: boolean; why?: string } {
+  if (!isPickable(idea)) return { ok: false, why: "This idea has already been picked." };
+  if (user.role !== "ceo" && !COUNCIL.includes(user.role)) return { ok: false, why: "Only the Launch Council or the CEO asks Scout for web research." };
+  if (!idea.scoutCard) return { ok: false, why: "Scout hasn't written a card for this idea yet." };
+  return { ok: true };
+}
+
 export function canPickIdea(user: User, idea: Idea): { ok: boolean; why?: string } {
   if (!isPickable(idea)) return { ok: false, why: "This idea has already been picked." };
   if (user.role !== "ceo" && !COUNCIL.includes(user.role)) {

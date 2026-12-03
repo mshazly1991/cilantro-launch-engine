@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { User } from "@/lib/types";
 import type { AssistantDeps } from "@/lib/agents/assistant";
+import type { SearchReply } from "@/lib/agents/research";
 
 let store: typeof import("@/lib/data/store");
 const original = process.cwd();
@@ -767,5 +768,100 @@ describe("Open items: written window, budget, autonomy", () => {
     expect(checks().find(label)?.ok).toBe(true);
     expect(() => store.confirmAgentResult(launch.id, confirmer, agent)).toThrow(/Already confirmed/);
     expect(store.listAudit(launch.id)[0].action).toMatch(/^Confirmed the /);
+  });
+});
+
+describe("web research (milestone 13)", () => {
+  const reply = (cited: boolean): SearchReply => ({
+    ok: true,
+    model: "claude-opus-5-5",
+    text: "Pistachio drinks are trending in the region.",
+    citations: cited
+      ? [{ url: "https://example.com/trend", title: "Regional café trends", citedText: "pistachio up", claim: "Pistachio drinks are trending in the region.", pageAge: "2026-10-01" }]
+      : [],
+    usage: { inputTokens: 20_000, outputTokens: 3_000, webSearches: 4 },
+  });
+  const openIdea = () => store.listIdeas().find((i) => i.scoutCard && i.status !== "picked")!;
+
+  it("is only for the council and the CEO, and never runs without Claude (nothing invented)", async () => {
+    const idea = openIdea();
+    await expect(store.researchIdea(idea.id, user("u-shorouk"), { connected: true, search: async () => reply(true) })).rejects.toThrow(/Launch Council or the CEO/);
+    const before = store.listAudit().length;
+    const r = await store.researchIdea(idea.id, user("u-ceo"));
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/AI isn't connected/);
+    expect(store.getIdea(idea.id)!.scoutCard!.research).toBeUndefined();
+    expect(store.listAudit().length).toBe(before);
+  });
+
+  it("keeps only cited findings, logs the cost with the searches, and survives Scout re-ranking", async () => {
+    const idea = openIdea();
+    const empty = await store.researchIdea(idea.id, user("u-marcom"), { connected: true, search: async () => reply(false) });
+    expect(empty).toMatchObject({ ok: false, message: expect.stringMatching(/No cited findings/) });
+    expect(store.getIdea(idea.id)!.scoutCard!.research).toBeUndefined();
+
+    const r = await store.researchIdea(idea.id, user("u-marcom"), { connected: true, search: async () => reply(true) });
+    expect(r.ok).toBe(true);
+    const research = store.getIdea(idea.id)!.scoutCard!.research!;
+    expect(research.findings[0]).toMatchObject({ url: "https://example.com/trend", date: "page dated 2026-10-01" });
+    // 20k in x $4 + 3k out x $20 per million, plus 4 searches x $0.01.
+    expect(research.costUsd).toBeCloseTo(0.08 + 0.06 + 0.04, 6);
+    const log = store.listAudit().find((e) => e.action === "Researched the web" && e.ideaId === idea.id)!;
+    expect(log).toMatchObject({ actor: "agent:scout", aiUsage: { userId: "u-marcom", webSearches: 4 } });
+    expect(log.details).toMatch(/4 searches/);
+    // A new idea re-ranks the inbox; the research stays on the card.
+    store.submitIdea(user("u-opex"), { title: "Date and tahini cookie", category: "bakery", source: "store_staff", evidence: "Guests ask for a date sweet in winter at three branches", priceEgp: 75 });
+    expect(store.getIdea(idea.id)!.scoutCard!.research?.findings).toHaveLength(1);
+  });
+
+  it("Forecaster research is the Launch Owner's to ask for", async () => {
+    const l = store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt)!;
+    await expect(store.researchForecast(l.id, user(l.ownerId), { connected: true, search: async () => reply(true) })).rejects.toThrow(/estimate first/);
+    store.askForecaster(l.id, user(l.ownerId));
+    await expect(store.researchForecast(l.id, user("u-marcom"), { connected: true, search: async () => reply(true) })).rejects.toThrow(/Launch Owner/);
+    const owner = user(l.ownerId);
+    await store.researchForecast(l.id, owner, { connected: true, search: async () => reply(true) });
+    expect(store.getLaunch(l.id)!.forecastDraft!.research!.findings).toHaveLength(1);
+    expect(store.listAudit(l.id)[0]).toMatchObject({ actor: "agent:forecaster", action: "Researched the web" });
+  });
+
+  it("the Forecaster gives total sales and materials, with sources", () => {
+    const l = store.listLaunches().find((x) => x.stage === "design" && x.spec.ingredients.length > 0 && !x.lockedAt)!;
+    store.askForecaster(l.id, user(l.ownerId));
+    const fc = store.getLaunch(l.id)!.forecastDraft!;
+    expect(fc.totals!.pilotUnits).toBe(Math.round(fc.unitsPerStorePerDay * fc.totals!.pilotStores * fc.totals!.pilotDays));
+    expect(fc.totals!.rolloutStores).toBe(store.listStores().length);
+    expect(fc.totals!.source).toMatch(/Store list – sample data/);
+    expect(fc.materials).toHaveLength(l.spec.ingredients.length);
+  });
+});
+
+describe("Formulator recipes (milestone 14)", () => {
+  it("the owner applies any scored recipe; its method goes on the Spec and the log says if it wasn't the recommended one", () => {
+    const l = store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt)!;
+    const owner = user(l.ownerId);
+    store.askFormulator(l.id, owner);
+    const f = store.getLaunch(l.id)!.formulatorDraft!;
+    expect(f.recipeOptions!.length).toBeGreaterThan(0);
+    expect(f.caseAgainst!.length).toBeGreaterThan(0);
+    expect(store.listAudit(l.id)[0].details).toMatch(/Recommended: /);
+    const other = f.recipeOptions!.findIndex((_, i) => i !== f.recommended);
+    const pick = other >= 0 ? other : f.recommended!;
+    expect(() => store.applyFormulation(l.id, user("u-marcom"), 1, pick)).toThrow(/Launch Owner/);
+    expect(() => store.applyFormulation(l.id, owner, 1, 9)).toThrow(/Choose one of the Formulator's recipes/);
+    store.applyFormulation(l.id, owner, 1, pick);
+    const after = store.getLaunch(l.id)!;
+    expect(after.spec.ingredients.map((i) => i.name)).toEqual(f.recipeOptions![pick].ingredients.map((i) => i.name));
+    expect(after.spec.prepMethod).toEqual(f.recipeOptions![pick].prepMethod);
+    expect(after.spec.proposedPriceEgp).toBe(f.recipeOptions![pick].priceOptions[1].priceEgp);
+    if (pick !== f.recommended) expect(store.listAudit(l.id)[0].details).toMatch(/not the recommended one/);
+  });
+
+  it("recipe research is the Launch Owner's to ask for, and needs Claude", async () => {
+    const l = store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt && x.formulatorDraft && !x.formulatorDraft.appliedAt) ?? store.listLaunches().find((x) => x.stage === "design" && !x.lockedAt)!;
+    if (!l.formulatorDraft || l.formulatorDraft.appliedAt) store.askFormulator(l.id, user(l.ownerId));
+    await expect(store.researchRecipe(l.id, user("u-quality"))).rejects.toThrow(/Launch Owner/);
+    const r = await store.researchRecipe(l.id, user(l.ownerId));
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/AI isn't connected/) });
   });
 });

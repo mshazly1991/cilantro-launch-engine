@@ -16,6 +16,9 @@ import {
   applyFormulation,
   askForecaster,
   applyForecast,
+  researchIdea,
+  researchForecast,
+  researchRecipe,
   generateStudioBrief,
   decideStudioBrief,
   askAssistant,
@@ -146,6 +149,28 @@ export async function pickIdeaAction(ideaId: string, formData: FormData) {
   redirect(`/launches/${launch.id}`);
 }
 
+// ---------- Web research (milestone 13): returns a message for the button to show ----------
+
+export async function researchIdeaAction(ideaId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const r = await researchIdea(ideaId, await getCurrentUser());
+    revalidatePath("/ideas");
+    return r;
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Something went wrong." };
+  }
+}
+
+export async function researchForecastAction(launchId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const r = await researchForecast(launchId, await getCurrentUser());
+    done(launchId);
+    return r;
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Something went wrong." };
+  }
+}
+
 // ---------- Design agents (milestone 7) ----------
 
 export async function askFormulatorAction(launchId: string) {
@@ -155,8 +180,19 @@ export async function askFormulatorAction(launchId: string) {
 
 export async function applyFormulationAction(launchId: string, formData: FormData) {
   const raw = String(formData.get("priceOption") ?? "keep");
-  applyFormulation(launchId, await getCurrentUser(), raw === "keep" ? "keep" : Number(raw));
+  const recipe = formData.get("recipeOption");
+  applyFormulation(launchId, await getCurrentUser(), raw === "keep" ? "keep" : Number(raw), recipe === null ? undefined : Number(recipe));
   done(launchId);
+}
+
+export async function researchRecipeAction(launchId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const r = await researchRecipe(launchId, await getCurrentUser());
+    done(launchId);
+    return r;
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Something went wrong." };
+  }
 }
 
 export async function askForecasterAction(launchId: string) {

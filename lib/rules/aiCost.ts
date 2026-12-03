@@ -41,12 +41,18 @@ export interface TokenUsage {
   outputTokens: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
+  /** Web searches Claude ran (milestone 13 research), billed per search on top of tokens. */
+  webSearches?: number;
 }
+
+/** USD per web search: USD 10 per 1,000 (Anthropic list price). */
+export const WEB_SEARCH_USD = 0.01;
 
 export function costUsd(model: string, u: TokenUsage): number {
   const p = priceFor(model);
   const usd =
-    (u.inputTokens * p.input + u.outputTokens * p.output + (u.cacheReadTokens ?? 0) * p.cacheRead + (u.cacheWriteTokens ?? 0) * p.cacheWrite) / 1_000_000;
+    (u.inputTokens * p.input + u.outputTokens * p.output + (u.cacheReadTokens ?? 0) * p.cacheRead + (u.cacheWriteTokens ?? 0) * p.cacheWrite) / 1_000_000 +
+    (u.webSearches ?? 0) * WEB_SEARCH_USD;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 
@@ -58,6 +64,7 @@ export function toAiUsage(userId: string, model: string, u: TokenUsage): AiUsage
     outputTokens: u.outputTokens,
     cacheReadTokens: u.cacheReadTokens ?? 0,
     cacheWriteTokens: u.cacheWriteTokens ?? 0,
+    ...(u.webSearches ? { webSearches: u.webSearches } : {}),
     costUsd: costUsd(model, u),
   };
 }

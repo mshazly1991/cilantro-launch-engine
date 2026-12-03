@@ -68,6 +68,8 @@ export interface Spec {
   targetCustomer?: string;
   /** Extra prep time this item adds at the station, in seconds. Checked by the Ops capacity agent. */
   prepSeconds?: number;
+  /** Step-by-step preparation method (milestone 14): feeds the standards and the Training pack. */
+  prepMethod?: string[];
 }
 
 export type ThresholdMetric =
@@ -261,6 +263,26 @@ export interface SourcedText {
   source: string;
 }
 
+/** One cited web finding (milestone 13). Never shown without its link and date. */
+export interface ResearchFinding {
+  text: string;
+  title: string;
+  url: string;
+  /** Publication or page date when the page gives one, else the date it was read. */
+  date: string;
+}
+
+/** A web research run by an agent: what it found, when, and what it cost (logged with aiUsage). */
+export interface WebResearch {
+  findings: ResearchFinding[];
+  /** One or two sentences on what the findings add up to, citing only the findings. */
+  summary: string;
+  at: string;
+  model: string;
+  costUsd: number;
+  askedBy: string;
+}
+
 /** Scout agent's card for an idea (Level 1, draft only). It ranks; the council picks. */
 export interface ScoutCard {
   whyNow: string;
@@ -271,6 +293,16 @@ export interface ScoutCard {
   marginRangePct: { low: number; high: number; source: string };
   caseAgainst: string[];
   cannibalisationRisk: { level: "low" | "medium" | "high"; text: string; source: string };
+  /**
+   * Milestone 13: what it could add to gross profit per month if rolled out to every store, after cannibalisation.
+   * The ranking uses the middle of this range.
+   */
+  grossProfit?: { lowEgp: number; highEgp: number; midEgp: number; method: string; source: string };
+  /** The persona it's most for, from the persona artifact; missing when nobody clearly wants it or personas aren't connected. */
+  persona?: { id: string; name: string; why: string; source: string };
+  /** Cited web research, run on request. Kept when the card's numbers are rebuilt. */
+  research?: WebResearch;
+  /** Score for the ranking: thousand EGP of net gross profit per month (milestone 13). */
   score: number;
   rank: number;
   rankReasons: string[];
@@ -282,14 +314,52 @@ export interface ScoutCard {
 }
 
 /** Formulator agent's draft (Design, Level 1). The Launch Owner applies it and picks the price; the agent never sets it. */
-export interface FormulatorDraft {
+export type PriceOption = { label: string; priceEgp: number; marginPct: number; inBand: boolean };
+
+/** A score out of 100 with the reasons behind it, so the owner can see how it was worked out. */
+export interface Score {
+  score: number;
+  reasons: string[];
+}
+
+/** One candidate recipe the Formulator scored (milestone 14). */
+export interface RecipeOption {
+  label: string;
+  /** One line on what makes this option different. */
+  summary: string;
   ingredients: Ingredient[];
   equipment: Equipment[];
   prepSeconds: number;
   costEgp: number;
-  priceOptions: { label: string; priceEgp: number; marginPct: number; inBand: boolean }[];
+  /** Cost per unit stays at or under Finance's limit for the category. */
+  withinCostLimit: boolean;
+  priceOptions: PriceOption[];
+  impact: Score;
+  ease: Score;
+  /** New ingredients, suppliers and equipment: each one counts toward the tier. */
+  newItems: string[];
+  prepMethod: string[];
+}
+
+export interface FormulatorDraft {
+  /** The recommended recipe (kept at the top level so older drafts still read). */
+  ingredients: Ingredient[];
+  equipment: Equipment[];
+  prepSeconds: number;
+  costEgp: number;
+  priceOptions: PriceOption[];
   notes: string[];
   source: string;
+  /** Milestone 14: the scored candidates, which one the Formulator recommends, and the case against it. */
+  recipeOptions?: RecipeOption[];
+  recommended?: number;
+  caseAgainst?: string[];
+  /** Finance's limit: the most a unit may cost and still make the minimum margin at the top of the price band. */
+  costLimit?: { maxEgp: number; source: string };
+  /** Who the recipe is built for (the idea's persona). */
+  persona?: { name: string; why: string; source: string };
+  prepMethod?: string[];
+  research?: WebResearch;
   preparedBy: "agent:formulator";
   recordVersion: number;
   generatedAt: string;
@@ -302,10 +372,26 @@ export interface ForecastDraft {
   unitsPerStorePerDay: number;
   low: number;
   high: number;
-  comparables: { launchId: string; name: string; units: number; basis: string }[];
+  /** launchId is missing for a product from Zaki (a real item on the till, not a launch in this app). */
+  comparables: { launchId?: string; name: string; units: number; basis: string }[];
   adjustments: { label: string; pct: number }[];
   method: string;
   source: string;
+  /** Milestone 13: total sales for the pilot and a month on every store, net of VAT. */
+  totals?: {
+    pilotStores: number;
+    pilotDays: number;
+    pilotUnits: number;
+    pilotNetSalesEgp: number;
+    rolloutStores: number;
+    monthlyUnits: number;
+    monthlyNetSalesEgp: number;
+    source: string;
+  };
+  /** Milestone 13: units × recipe, per ingredient, for the pilot and a month of rollout. */
+  materials?: { ingredient: string; unit: string; perUnit: number; pilotQty: number; monthlyQty: number; isNew: boolean }[];
+  /** Cited web research on similar launches elsewhere, run on request. */
+  research?: WebResearch;
   preparedBy: "agent:forecaster";
   recordVersion: number;
   generatedAt: string;
@@ -504,6 +590,8 @@ export interface AiUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** Web searches billed on this call (agent research). */
+  webSearches?: number;
   costUsd: number;
 }
 

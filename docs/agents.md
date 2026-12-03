@@ -168,6 +168,20 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
   - Research recipes online and cite them.
   - Write the step-by-step preparation method, which feeds the standards and the Training pack.
 - **Never:** sets the final price, or changes the record without the Launch Owner applying it.
+- **As built (milestone 14; `lib/agents/formulator.ts`, `components/FormulatorPanel.tsx`):**
+  - **Ingredients:** the SKUs we stock come from `data/sources/skus.json` (Zaki finance recipes and supply-chain prices, git-ignored), with their real cost and the median portion our recipes in the category use. Without the file, it uses the sample ingredient list, labelled.
+  - **Up to three recipes:**
+    - "Ready now" uses only ingredients we stock. It's offered only when it still delivers at least half the flavours in the name.
+    - "Full flavour" includes every flavour, with new ingredients marked "to source".
+    - "Signature" is Full flavour plus a visible finish we stock, such as whipped cream.
+  - **Scores, with the reasons shown:**
+    - Impact: flavours delivered (50), built for the idea's persona (20), margin headroom at the Standard price (20), a visible finish (10).
+    - Ease: starts at 100, then −25 per new ingredient, −10 per new supplier, −30 per new piece of equipment, and −1 for every 4 extra seconds at the station.
+  - **Finance's cost limit:** the top of the price band less VAT, at the minimum margin. An option over it is never recommended while another is inside.
+  - **Recommendation:** the best impact plus ease, always with the case against (the runner-up's advantages, new items, a missing persona, sample costs).
+  - **Prep method:** a step-by-step method from the recipe. It's a template: Quality sets the standards and any food-safety temperatures.
+  - **Applying:** the owner applies any recipe with one of its three prices (or keeps today's). The method goes on the Spec (`prepMethod`) for the standards and the Training pack. The log notes when the owner chose a recipe other than the recommended one.
+  - **Research:** the owner can ask for cited recipe research on the web (Claude web search; costed and logged). Without Claude it says so.
 
 ### 4. Forecaster – Level 1 · milestone 13
 - **Outcome:** a forecast of total sales (units and EGP, per store per day and in total) and of **materials**: units × recipe, giving the quantity of each ingredient for the pilot and for rollout.
@@ -192,15 +206,17 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
   - Meta, TikTok, internal channels, app visuals and Talabat visuals;
   - beauty shots, ad shots, digital and menu-board shots;
   - copy, captions and the tagline.
-- **AI images when possible:** an image-generation service makes draft images from the shot briefs. Otherwise the shot briefs go to a photographer.
+- **AI images when possible, with Claude (CEO, 2026-12-03):** Claude draws vector visuals (SVG) in Cilantro colours and type: menu-board and digital-board layouts, social and app/Talabat tiles, story frames. Claude can't make photographs, so beauty and ad shots stay as shot briefs for a photographer (or a photo-generation service added later).
 - **Guardrails:** stick to the Cilantro design system (colours, type, tone).
 - **Never:** publishes. Everything customer-facing needs Marcom's approval (integrity rule 3). AI images are tagged "AI draft".
 
 ### 10. Pilot Analyst – Level 3 daily, Level 1 memo · milestone 16
 - **New pass mark:** each locked pilot target counts as met at **85%** of its value (units and attachment ≥ 85% of target), replacing today's 95% for units. It's a Rules-page value.
-- **Margin and complaints:** still strict pass/fail. A miss can be accepted by override: **Finance up to 10%** below the line, **the CEO beyond 10%**. Each override needs a written reason and is logged.
+- **Margin and complaints:** still strict pass/fail. A miss can be accepted by override, each with a written reason and logged:
+  - **Margin:** Finance up to 10% below the line, the CEO beyond 10%.
+  - **Complaints (CEO, 2026-12-03):** Quality or Ops Excellence up to 10% above the line, the CEO beyond 10%. It never touches a Quality food-safety veto, which no one overrules (integrity rule 9).
 - **Outcome:** a clear recommendation (Scale, Iterate or Stop) with the case against.
-- **Still never decides.** The council decides at Gate 3 (integrity rules 3 and 4), unless the CEO changes CLAUDE.md.
+- **Recommends; a person verifies (CEO, 2026-12-03):** the Experiment Lead verifies the recommendation (numbers, pass marks, case against) before it goes to the council, and the verification is logged. The council still decides at Gate 3. This matches CLAUDE.md as it stands (integrity rules 1, 3 and 4), so no change to it is needed.
 
 ### 11. Guardian – Level 3 for flags, Level 1 for analysis · milestone 16
 - **Outcome:** for each complaint flag:
@@ -222,6 +238,7 @@ Unchanged for now: Tiering, Finance, Ops capacity, Setup, Station copilot and Po
   - **Logged:** every audit event for a Claude call carries `aiUsage` (who, model, tokens, USD), including refused or cut-off answers that were still billed.
   - **The panel:** shows "AI today: USD x of USD y" and each answer's cost.
 
-### Open points
-- **Complaints override:** the Finance 10% / CEO override clearly fits margin. Should a complaints miss instead be overridden by Quality and Ops (with the CEO beyond 10%)?
-- **Image and video service:** which provider, once the image-generation step is built.
+### Decided (CEO, 2026-12-03)
+- **Complaints override:** Quality or Ops Excellence up to 10%, the CEO beyond; never over a food-safety veto.
+- **Image service:** Claude, for vector visuals; photographs stay as shot briefs.
+- **Pilot Analyst:** recommends; the Experiment Lead verifies; the council decides.
